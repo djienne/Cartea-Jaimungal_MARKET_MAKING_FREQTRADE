@@ -15,6 +15,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --locked --jobs 1 --manifest-path rust_live/Cargo.toml --release --bin mm-live \
     && cp rust_live/target/release/mm-live /tmp/mm-live
 
+FROM builder AS central-checks
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/rust_live/target \
+    cargo test --locked --jobs 2 --manifest-path rust_live/Cargo.toml --release -p cj-data
+
 FROM debian:bookworm-slim
 ARG MM_BUILD_FLAVOR="portable-o3"
 ARG MM_GIT_REVISION="unknown"

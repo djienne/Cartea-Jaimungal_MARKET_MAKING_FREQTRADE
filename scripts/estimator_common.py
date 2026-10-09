@@ -194,6 +194,18 @@ def _load_parquet_dir(
         "files_vanished": 0,
         "errors": [],
     }
+    root = directory.parent.parent
+    if (root / 'events').is_dir():
+        from hl_reader import load, files as hub_files, STREAMS
+        import time
+        start_ms, end_ms = bounds or (None, time.time() * 1000)
+        if start_ms is None and window_minutes is not None:
+            start_ms = (end_ms or time.time() * 1000) - window_minutes * 60000
+        paths = list(hub_files(root, directory.parent.name, STREAMS[directory.name], start_ms, end_ms))
+        # Canonical corruption is an error, never a shortened scientific sample.
+        rows = load(root, directory.parent.name, directory.name, start_ms, end_ms)
+        stats.update(files_present=len(paths), files_considered=len(paths), files_read=len(paths))
+        return pd.DataFrame(rows), stats
     if not directory.is_dir():
         return pd.DataFrame(), stats
     files = sorted(directory.glob("*.parquet"))

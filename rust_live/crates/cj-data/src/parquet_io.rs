@@ -191,6 +191,7 @@ pub fn load_market_window(
         None => (config.window_minutes, None),
     };
     let margin = config.shard_window_margin_seconds;
+    let max_failures = if data_root.join("events").is_dir() { 0.0 } else { config.max_shard_failure_rate };
     let (mut prices, price_shards) =
         read_prices(&base.join("prices"), window_minutes, margin, anchor_ms)?;
     let (mut trades, trade_shards) =
@@ -198,8 +199,8 @@ pub fn load_market_window(
     if prices.is_empty() {
         bail!("no usable price data under {}", base.display());
     }
-    validate_shard_failures(&price_shards, config.max_shard_failure_rate, "prices")?;
-    validate_shard_failures(&trade_shards, config.max_shard_failure_rate, "trades")?;
+    validate_shard_failures(&price_shards, max_failures, "prices")?;
+    validate_shard_failures(&trade_shards, max_failures, "trades")?;
 
     let use_exchange = exchange_coverage_prices(&prices) >= 0.99
         && (trades.is_empty() || exchange_coverage_trades(&trades) >= 0.99);
@@ -256,6 +257,7 @@ pub fn load_market_window(
 
     let (raw_books, orderbook_shards) =
         read_book_tops(&base.join("orderbooks"), window_minutes, margin, anchor_ms)?;
+    validate_shard_failures(&orderbook_shards, max_failures, "orderbooks")?;
     // Historical orderbooks improve replay queue initialization but do not
     // enter kappa/lambda/epsilon estimation. The legacy collector can atomically
     // compact/delete these shards while Rust is reading; retain the failure
@@ -308,8 +310,9 @@ fn read_prices(
         files_considered: files.len(),
         ..ShardStats::default()
     };
+    let mut seen = HashSet::new();
     for path in files {
-        match read_batches(&path).and_then(|batches| parse_price_batches(&batches)) {
+        match read_batches_unique(&path, &mut seen).and_then(|batches| parse_price_batches(&batches)) {
             Ok(mut batch_rows) => {
                 stats.files_read += 1;
                 rows.append(&mut batch_rows);
@@ -333,8 +336,9 @@ fn read_trades(
         files_considered: files.len(),
         ..ShardStats::default()
     };
+    let mut seen = HashSet::new();
     for path in files {
-        match read_batches(&path).and_then(|batches| parse_trade_batches(&batches)) {
+        match read_batches_unique(&path, &mut seen).and_then(|batches| parse_trade_batches(&batches)) {
             Ok(mut batch_rows) => {
                 stats.files_read += 1;
                 rows.append(&mut batch_rows);
@@ -351,7 +355,7 @@ fn read_book_tops(
     margin_seconds: u64,
     anchor_ms: Option<u64>,
 ) -> Result<(Vec<RawBookTop>, ShardStats)> {
-    if !directory.exists() {
+    if !directory.exists() && !hub_directory(directory).is_some_and(|p| p.is_dir()) {
         return Ok((Vec::new(), ShardStats::default()));
     }
     let files = selected_shards(directory, window_minutes, margin_seconds, anchor_ms)?;
@@ -361,8 +365,9 @@ fn read_book_tops(
         files_considered: files.len(),
         ..ShardStats::default()
     };
+    let mut seen = HashSet::new();
     for path in files {
-        match read_batches(&path).and_then(|batches| parse_book_batches(&batches)) {
+        match read_batches_unique(&path, &mut seen).and_then(|batches| parse_book_batches(&batches)) {
             Ok(mut batch_rows) => {
                 stats.files_read += 1;
                 rows.append(&mut batch_rows);
@@ -381,6 +386,28 @@ fn selected_shards(
     margin_seconds: u64,
     anchor_ms: Option<u64>,
 ) -> Result<Vec<PathBuf>> {
+    if let Some(base) = hub_directory(directory).filter(|p| p.is_dir()) {
+        let end = anchor_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis().max(0) as u64);
+        let start = end.saturating_sub((window_minutes * 60 + margin_seconds) * 1000);
+        let mut files = Vec::new();
+        for date in std::fs::read_dir(base)? {
+            let date = date?.path();
+            if !date.is_dir() { continue; }
+            for hour in std::fs::read_dir(&date)? {
+                let hour = hour?.path();
+                if !hour.is_dir() { continue; }
+                let stamp = format!("{}T{}:00:00Z", date.file_name().unwrap().to_string_lossy(), hour.file_name().unwrap().to_string_lossy());
+                let ms = parse_utc_ms(&stamp)?;
+                if ms + 3_600_000 < start || ms > end + margin_seconds * 1000 { continue; }
+                for file in std::fs::read_dir(hour)? {
+                    let path = file?.path();
+                    if path.extension().is_some_and(|s| s == "parquet") { files.push(path); }
+                }
+            }
+        }
+        files.sort();
+        return Ok(files);
+    }
     if !directory.exists() {
         return Ok(Vec::new());
     }
@@ -410,6 +437,14 @@ fn selected_shards(
         .collect())
 }
 
+fn hub_directory(directory: &Path) -> Option<PathBuf> {
+    let stream = match directory.file_name()?.to_str()? {
+        "prices" => "bbo", "trades" => "trades", "orderbooks" => "l2_fast", _ => return None,
+    };
+    let coin = directory.parent()?.file_name()?;
+    Some(directory.parent()?.parent()?.join("events").join(coin).join(stream))
+}
+
 /// Parse a UTC instant given as RFC 3339 (`2026-09-02T00:00:00Z`) or epoch ms.
 pub fn parse_utc_ms(text: &str) -> Result<u64> {
     if let Ok(ms) = text.parse::<u64>() {
@@ -437,13 +472,80 @@ fn count_parquet_files(directory: &Path) -> Result<usize> {
 }
 
 fn read_batches(path: &Path) -> Result<Vec<RecordBatch>> {
+    read_batches_unique(path, &mut HashSet::new())
+}
+
+fn read_batches_unique(path: &Path, seen: &mut HashSet<String>) -> Result<Vec<RecordBatch>> {
     let file = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
     let reader = ParquetRecordBatchReaderBuilder::try_new(file)?
         .with_batch_size(8_192)
         .build()?;
-    reader
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(Into::into)
+    reader.map(|batch| project_hub_batch(batch?, seen)).collect()
+}
+
+/// Native payloads are canonical; convert only in memory for the existing estimators.
+fn project_hub_batch(batch: RecordBatch, seen: &mut HashSet<String>) -> Result<RecordBatch> {
+    if batch.column_by_name("payload").is_none() { return Ok(batch); }
+    let payloads = string_values(&batch, "payload")?;
+    let received = numeric_f64(&batch, "received_ns")?;
+    let exchange = optional_i64(&batch, "exchange_ms")?;
+    let ids = optional_strings(&batch, "event_id")?;
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for (i, text) in payloads.iter().enumerate() {
+        // The committed compaction output can briefly coexist with its inputs.
+        if ids[i].as_ref().is_some_and(|id| !seen.insert(id.clone())) { continue; }
+        let packet: serde_json::Value = serde_json::from_str(text)?;
+        let data = &packet["data"];
+        let base = serde_json::json!({"timestamp": received[i] / 1e9, "exchange_timestamp": exchange[i]});
+        let number = |value: &serde_json::Value| -> Result<f64> {
+            let n = value.as_str().context("native numeric string missing")?.parse::<f64>()?;
+            if !n.is_finite() { bail!("non-finite native market observation"); }
+            Ok(n)
+        };
+        match packet["channel"].as_str() {
+            Some("bbo") => for (side, level) in ["bid", "ask"].iter().zip(data["bbo"].as_array().context("missing BBO")?) {
+                if level.is_null() { continue; }
+                let mut row = base.clone();
+                row["price"] = number(&level["px"])?.into();
+                row["size"] = number(&level["sz"])?.into();
+                row["side"] = (*side).into();
+                rows.push(row);
+            },
+            Some("trades") => for trade in data.as_array().context("missing trades")? {
+                let mut row = base.clone();
+                row["price"] = number(&trade["px"])?.into();
+                row["size"] = number(&trade["sz"])?.into();
+                row["side"] = match trade["side"].as_str() { Some("B") => "buy", Some("A") => "sell", _ => bail!("invalid aggressor") }.into();
+                row["trade_id"] = trade["tid"].to_string().into();
+                rows.push(row);
+            },
+            Some("l2Book") => {
+                let mut row = base;
+                for (side, levels) in ["bid", "ask"].iter().zip(data["levels"].as_array().context("missing levels")?) {
+                    for (j, level) in levels.as_array().context("invalid book side")?.iter().enumerate() {
+                        row[format!("{side}_price_{j}")] = number(&level["px"])?.into();
+                        row[format!("{side}_size_{j}")] = number(&level["sz"])?.into();
+                    }
+                }
+                rows.push(row);
+            }
+            _ => bail!("unexpected stream in market-data partition"),
+        }
+    }
+    let mut fields = vec![Field::new("timestamp", DataType::Float64, false), Field::new("exchange_timestamp", DataType::Int64, true)];
+    let mut columns: Vec<ArrayRef> = vec![Arc::new(Float64Array::from(rows.iter().map(|r| r["timestamp"].as_f64()).collect::<Vec<_>>())),
+        Arc::new(Int64Array::from(rows.iter().map(|r| r["exchange_timestamp"].as_i64()).collect::<Vec<_>>()))];
+    let mut numeric = vec!["price".to_string(), "size".to_string()];
+    for i in 0..20 { for side in ["bid", "ask"] { for field in ["price", "size"] { numeric.push(format!("{side}_{field}_{i}")); } } }
+    for name in numeric {
+        fields.push(Field::new(&name, DataType::Float64, true));
+        columns.push(Arc::new(Float64Array::from(rows.iter().map(|r| r[&name].as_f64()).collect::<Vec<_>>())));
+    }
+    for name in ["side", "trade_id"] {
+        fields.push(Field::new(name, DataType::Utf8, true));
+        columns.push(Arc::new(StringArray::from(rows.iter().map(|r| r[name].as_str()).collect::<Vec<_>>())));
+    }
+    Ok(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)?)
 }
 
 fn parse_price_batches(batches: &[RecordBatch]) -> Result<Vec<RawPrice>> {
@@ -703,7 +805,7 @@ fn normalize_trades(rows: Vec<RawTrade>, source: TimeSource) -> (Vec<TradeRecord
     let mut output = Vec::with_capacity(rows.len());
     for row in rows {
         if let Some(id) = row.trade_id.as_deref() {
-            if !missing.contains(&id) && !seen.insert(id.to_owned()) {
+            if !missing.contains(&id) && !seen.insert((row.exchange_ms, id.to_owned())) {
                 dropped += 1;
                 continue;
             }
@@ -1450,6 +1552,30 @@ fn newest_shard_timestamp(data_root: &Path, symbol: &str) -> Result<Option<u64>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_payload_reads_through_existing_calibration_parsers() {
+        let canonical = |payload: &str| RecordBatch::try_new(
+            Arc::new(Schema::new(vec![Field::new("payload", DataType::Utf8, false),
+                Field::new("received_ns", DataType::Int64, false), Field::new("exchange_ms", DataType::Int64, false),
+                Field::new("event_id", DataType::Utf8, false)])),
+            vec![Arc::new(StringArray::from(vec![payload])), Arc::new(Int64Array::from(vec![1_100_000_000_i64])),
+                 Arc::new(Int64Array::from(vec![1000_i64])), Arc::new(StringArray::from(vec!["session:1"]))],
+        ).unwrap();
+        let book = canonical(r#"{"channel":"l2Book","data":{"levels":[[{"px":"100.01","sz":"123456789.25"},{"px":"99","sz":"2"}],[{"px":"101","sz":"3"}]]}}"#);
+        let mut seen = HashSet::new();
+        let projected = project_hub_batch(book.clone(), &mut seen).unwrap();
+        assert_eq!(project_hub_batch(book, &mut seen).unwrap().num_rows(), 0);
+        let rows = parse_book_batches(&[projected]).unwrap();
+        assert_eq!(rows[0].bid_levels, vec![(100.01, 123456789.25), (99., 2.)]);
+        assert_eq!(rows[0].ask_levels.len(), 1);
+        assert_eq!(rows[0].exchange_ms, Some(1000));
+        assert!((rows[0].local_ms - 1100.).abs() < 1e-9);
+        let trades = canonical(r#"{"channel":"trades","data":[{"px":"100.01","sz":"2","side":"A","tid":17}]}"#);
+        let rows = parse_trade_batches(&[project_hub_batch(trades, &mut HashSet::new()).unwrap()]).unwrap();
+        assert_eq!(rows[0].trade_id.as_deref(), Some("17"));
+        assert_eq!(rows[0].side, "sell");
+    }
 
     #[test]
     fn writer_round_trips_python_compatible_price_schema() {

@@ -54,7 +54,7 @@ services:
     # One WebSocket for the whole grid, by design -- Hyperliquid allows ten per
     # IP and that budget is shared with the collector containers. Bridge
     # networking NATs through the host's address, so the count is unchanged.
-    network_mode: bridge
+    networks: [default, market-data]
 
     # --duration-seconds 0 runs until stopped. The out-dir is the path the
     # healthcheck in the Dockerfile reads.
@@ -111,11 +111,12 @@ services:
       # rather than the CWD, so /opt/mm/config/../../scripts is /opt/scripts.
       # The grid calibrates from this tape at startup and refuses to run without
       # it. Read-only: the collectors own these files, this only reads them.
-      - ./scripts/HL_data:/opt/scripts/HL_data:ro
+      - ../HYPERLIQUID_DATA/data/hub:/opt/scripts/HL_data:ro
 
     environment:
       RUST_LOG: "${RUST_LOG:-info}"
       TZ: UTC
+      HL_PUBLIC_WS: ws://hyperliquid-data-hub:8766/ws?consumer=cashcat-grid
 
     # Watched by the autoheal container in ../HYPERLIQUID_DATA/docker-compose.yml,
     # which is scoped by this label. It restarts an unhealthy container --
@@ -129,3 +130,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  market-data:
+    external: true
+    name: hyperliquid-market-data

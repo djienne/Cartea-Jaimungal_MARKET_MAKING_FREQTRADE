@@ -31,6 +31,18 @@ FLOAT32_EXACT_INT_LIMIT = 2 ** 24
 STREAMS = ('prices', 'trades', 'orderbooks', 'asset_ctx')
 
 
+def public_info():
+    """Temporary archive bridge during cutover; never duplicate an upstream feed."""
+    hub = os.getenv('HL_PUBLIC_HTTP')
+    instance = Info(constants.MAINNET_API_URL, skip_ws=bool(hub))
+    if hub:
+        from hyperliquid.websocket_manager import WebsocketManager
+        instance.ws_manager = WebsocketManager(hub.rstrip('/'))
+        instance.ws_manager.ws.url += '?consumer=legacy-' + os.getenv('SYMBOLS', 'collector').replace(',', '-')
+        instance.ws_manager.start()
+    return instance
+
+
 @dataclass
 class TickData:
     """Base class for all tick data"""
@@ -112,12 +124,14 @@ class HyperliquidDataCollector:
         self.symbols = symbols
         self.output_dir = output_dir
         self.orderbook_depth = orderbook_depth  # Configurable order book depth
-        self.info = Info(constants.MAINNET_API_URL, skip_ws=False)
+        self.info = public_info()
         self.stats = DataStats()
         self.subscription_ids = []
         
         # Lock for thread-safe buffer access
         self.lock = threading.Lock()
+        self.flush_lock = threading.Lock()
+        self.writer_error = None
         
         # Create separate buffers for each symbol
         self.data_buffers = {}
@@ -279,6 +293,8 @@ class HyperliquidDataCollector:
             tmp_path = file_path + ".tmp"
             try:
                 df.to_parquet(tmp_path, engine='pyarrow', index=False, compression='zstd')
+                with open(tmp_path, 'rb') as handle:
+                    os.fsync(handle.fileno())
                 os.replace(tmp_path, file_path)
             except Exception:
                 try:
@@ -290,6 +306,7 @@ class HyperliquidDataCollector:
 
         except Exception as e:
             print(f"Error writing to Parquet {symbol}/{dtype}: {e}")
+            raise
 
     # _handle_bbo_data, _handle_trade_data, _handle_orderbook_data remain unchanged
     
@@ -327,8 +344,8 @@ class HyperliquidDataCollector:
                     }
 
                     with self.lock:
-                        self.data_buffers[symbol]['prices'].append(bid_data)
-                        self.data_buffers[symbol]['prices'].append(ask_data)
+                        self._append_buffer(symbol, 'prices', bid_data)
+                        self._append_buffer(symbol, 'prices', ask_data)
                 
                 self.stats.update('bbo_updates')
             else:
@@ -344,7 +361,7 @@ class HyperliquidDataCollector:
                             'side': 'bid',
                             'exchange_timestamp': data.get('time')
                         }
-                        self.data_buffers[symbol]['prices'].append(bid_data)
+                        self._append_buffer(symbol, 'prices', bid_data)
                     
                     if 'ask' in data and data['ask']:
                         ask_data = {
@@ -354,7 +371,7 @@ class HyperliquidDataCollector:
                             'side': 'ask',
                             'exchange_timestamp': data.get('time')
                         }
-                        self.data_buffers[symbol]['prices'].append(ask_data)
+                        self._append_buffer(symbol, 'prices', ask_data)
                 
                 self.stats.update('bbo_updates')
         except Exception as e:
@@ -382,7 +399,7 @@ class HyperliquidDataCollector:
                         'exchange_timestamp': trade.get('time')
                     }
                     with self.lock:
-                        self.data_buffers[symbol]['trades'].append(trade_data)
+                        self._append_buffer(symbol, 'trades', trade_data)
                 
                 self.stats.update('trades', len(trades))
             else:
@@ -405,7 +422,7 @@ class HyperliquidDataCollector:
                         'exchange_timestamp': trade.get('time')
                     }
                     with self.lock:
-                        self.data_buffers[symbol]['trades'].append(trade_data)
+                        self._append_buffer(symbol, 'trades', trade_data)
                 
                 self.stats.update('trades', len(trades))
         except Exception as e:
@@ -461,7 +478,7 @@ class HyperliquidDataCollector:
                         csv_row[f'ask_size_{i}'] = None
                 
                 with self.lock:
-                    self.data_buffers[symbol]['orderbooks'].append(csv_row)
+                    self._append_buffer(symbol, 'orderbooks', csv_row)
                 self.stats.update('orderbook_updates')
             else:
                 # Direct format fallback
@@ -507,7 +524,7 @@ class HyperliquidDataCollector:
                         csv_row[f'ask_size_{i}'] = None
                 
                 with self.lock:
-                    self.data_buffers[symbol]['orderbooks'].append(csv_row)
+                    self._append_buffer(symbol, 'orderbooks', csv_row)
                 self.stats.update('orderbook_updates')
             
         except Exception as e:
@@ -576,39 +593,40 @@ class HyperliquidDataCollector:
                 return
             self._asset_ctx_last[symbol] = (signature, now)
             with self.lock:
-                self.data_buffers[symbol]['asset_ctx'].append(row)
+                self._append_buffer(symbol, 'asset_ctx', row)
             self.stats.update('asset_ctx_updates')
         except Exception as e:
             print(f"Error handling asset ctx data: {e}")
 
     def _flush_buffers(self):
-        """Flush data buffers to Parquet files"""
-        try:
-            # First, snapshot and clear buffers within the lock
-            data_to_write = {}
-            
-            with self.lock:
-                for symbol in self.symbols:
-                    symbol_buffers = self.data_buffers[symbol]
-                    data_to_write[symbol] = {}
-                    for dtype in STREAMS:
-                        if symbol_buffers[dtype]:
-                            data_to_write[symbol][dtype] = list(symbol_buffers[dtype])
-                            symbol_buffers[dtype].clear()
-            
-            # Then write to files (outside the lock)
-            flushed_count = 0
-            for symbol, buffers in data_to_write.items():
+        """A batch remains owned by the buffer until publication succeeds."""
+        with self.flush_lock:
+            for symbol in self.symbols:
                 for dtype in STREAMS:
-                    if dtype in buffers:
-                        self.executor.submit(self._write_to_parquet, symbol, dtype, buffers[dtype])
-                        flushed_count += 1
-            
-            if flushed_count > 0:
-                print(f"Flushed buffers for {flushed_count} data types across symbols")
-                
-        except Exception as e:
-            print(f"Error flushing buffers: {e}")
+                    with self.lock:
+                        buffer = self.data_buffers[symbol][dtype]
+                        batch = list(buffer)
+                    if not batch:
+                        continue
+                    try:
+                        self._write_to_parquet(symbol, dtype, batch)
+                    except Exception as exc:
+                        self.writer_error = str(exc)
+                        print(f"Capture publication failed; batch retained: {exc}")
+                        return False
+                    with self.lock:
+                        for _ in batch:
+                            buffer.popleft()
+            self.writer_error = None
+            return True
+
+    def _append_buffer(self, symbol, kind, row):
+        """Called with self.lock held; a bounded deque must never evict evidence."""
+        buffer = self.data_buffers[symbol][kind]
+        if buffer.maxlen is not None and len(buffer) >= buffer.maxlen:
+            self.writer_error = f"Capture gap: unpublished buffer full for {symbol}/{kind}"
+            raise BufferError(self.writer_error)
+        buffer.append(row)
     
     def _print_summary(self):
         """Print data collection summary"""
@@ -680,7 +698,7 @@ class HyperliquidDataCollector:
             except Exception as e:
                 print(f"Error disconnecting websocket during reconnect: {e}")
             time.sleep(self.reconnect_backoff_sec)
-            self.info = Info(constants.MAINNET_API_URL, skip_ws=False)
+            self.info = public_info()
             self._subscribe_all()
             self._last_connect_time = time.time()
             print("Reconnected successfully.")
@@ -925,14 +943,9 @@ class HyperliquidDataCollector:
                     paths = [path for _ts, path in items]
                     newest_ms = int(items[-1][0])
                     try:
-                        frames = []
-                        for path in paths:
-                            try:
-                                frames.append(pd.read_parquet(path))
-                            except Exception as exc:
-                                print(f"Compaction: skipping unreadable {path}: {exc}")
-                        if not frames:
-                            continue
+                        # Every source must be readable. Skipping one and then deleting
+                        # all paths destroys the very evidence needed for recovery.
+                        frames = [pd.read_parquet(path) for path in paths]
                         merged = pd.concat(frames, ignore_index=True)
                         if 'timestamp' in merged.columns:
                             merged = merged.sort_values('timestamp', kind='stable')
@@ -946,6 +959,10 @@ class HyperliquidDataCollector:
                         merged.to_parquet(
                             tmp_path, engine='pyarrow', index=False, compression='zstd'
                         )
+                        with open(tmp_path, 'rb') as handle:
+                            os.fsync(handle.fileno())
+                        if not pd.read_parquet(tmp_path).equals(merged):
+                            raise ValueError("Compaction verification failed; sources retained")
                         os.replace(tmp_path, out_path)
 
                         for path in paths:

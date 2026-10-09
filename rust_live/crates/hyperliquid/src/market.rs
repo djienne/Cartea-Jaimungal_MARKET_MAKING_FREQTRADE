@@ -79,7 +79,8 @@ pub async fn run_market_stream(mut args: MarketStreamArgs) {
         if *args.shutdown.borrow() {
             return;
         }
-        let attempt = tokio::time::timeout(args.connect_timeout, connect_async(&args.ws_url)).await;
+        let public_url = std::env::var("HL_PUBLIC_WS").unwrap_or_else(|_| args.ws_url.clone());
+        let attempt = tokio::time::timeout(args.connect_timeout, connect_async(&public_url)).await;
         match attempt {
             Ok(Ok((socket, _))) => {
                 args.metrics

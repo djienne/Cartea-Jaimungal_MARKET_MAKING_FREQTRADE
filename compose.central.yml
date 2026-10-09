@@ -1,0 +1,11 @@
+services:
+  mm-grid-dryrun:
+    environment:
+      HL_PUBLIC_WS: ws://hyperliquid-data-hub:8766/ws?consumer=cashcat-grid
+    volumes:
+      - ../HYPERLIQUID_DATA/data/hub:/opt/scripts/HL_data:ro
+    networks: [default, market-data]
+networks:
+  market-data:
+    external: true
+    name: hyperliquid-market-data

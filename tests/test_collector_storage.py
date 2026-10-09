@@ -20,6 +20,7 @@ if str(SCRIPTS) not in sys.path:
 from hyperliquid_data_collector import (  # noqa: E402
     FLOAT32_EXACT_INT_LIMIT,
     HyperliquidDataCollector,
+    STREAMS,
 )
 from estimator_common import _load_parquet_dir  # noqa: E402
 
@@ -32,6 +33,49 @@ def _collector(tmp_path: Path, *, compact_after_minutes: float = 0.001):
     collector.compact_after_minutes = compact_after_minutes
     collector.retention_minutes = 0.0
     return collector
+
+
+def test_failed_flush_retains_batch_and_retry_does_not_lose_new_rows(tmp_path, monkeypatch):
+    import threading
+    from collections import deque
+    collector = _collector(tmp_path)
+    collector.lock, collector.flush_lock = threading.Lock(), threading.Lock()
+    collector.data_buffers = {'TEST': {kind: deque(maxlen=10) for kind in STREAMS}}
+    row = {'timestamp': 1., 'price': 100., 'size': 1., 'side': 'buy'}
+    collector.data_buffers['TEST']['trades'].append(row)
+    def failed(*args):
+        raise OSError('disk full')
+    monkeypatch.setattr(collector, '_write_to_parquet', failed)
+    assert collector._flush_buffers() is False
+    assert list(collector.data_buffers['TEST']['trades']) == [row]
+    saved = []
+    def success(symbol, kind, batch):
+        saved.extend(batch)
+        # A callback can arrive while disk I/O runs outside the buffer lock.
+        collector._append_buffer(symbol, kind, dict(row, timestamp=2.))
+    monkeypatch.setattr(collector, '_write_to_parquet', success)
+    assert collector._flush_buffers() is True
+    assert saved == [row]
+    assert collector.data_buffers['TEST']['trades'][0]['timestamp'] == 2.
+
+
+def test_buffer_full_never_evicts_unpublished_observation(tmp_path):
+    from collections import deque
+    collector = _collector(tmp_path)
+    collector.data_buffers = {'TEST': {'trades': deque([{'tid': 1}], maxlen=1)}}
+    with pytest.raises(BufferError):
+        collector._append_buffer('TEST', 'trades', {'tid': 2})
+    assert list(collector.data_buffers['TEST']['trades']) == [{'tid': 1}]
+
+
+def test_corrupt_compaction_input_is_never_deleted(tmp_path):
+    directory = tmp_path / 'TEST' / 'trades'
+    _write_shards(directory, 'trades', 3)
+    paths = sorted(directory.glob('*.parquet'))
+    paths[1].write_bytes(b'corrupt source must survive')
+    _collector(tmp_path)._compact_old_shards()
+    assert sorted(directory.glob('*.parquet')) == paths
+    assert paths[1].read_bytes() == b'corrupt source must survive'
 
 
 def _write_shards(directory: Path, dtype: str, n_shards: int, rows_per_shard: int = 5):
