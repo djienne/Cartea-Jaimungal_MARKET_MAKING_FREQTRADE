@@ -96,7 +96,7 @@ services:
     # A container still sees every host core regardless of the quota, so
     # `runtime.hot_path_cpu` pins against the real topology -- read the
     # "runtime configured" line rather than assuming the two agree.
-    cpus: 0.25
+    cpus: 0.2
     mem_limit: 4g
     memswap_limit: 4g
 
