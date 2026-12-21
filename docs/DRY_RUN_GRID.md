@@ -51,6 +51,12 @@ mm-live --config /opt/mm/config/cashcat_dryrun_realistic.toml replay \
   --board /opt/mm/reports/experiment/leaderboard.json
 ```
 
+If you run it in the container image instead (`docker run --rm mm-live:local
+...`), keep the `--rm`: the image carries the compose labels of the service that
+last built it, so a leftover container appears in Docker Desktop as a stopped
+`cashcat-live`. The hourly scheduled task "MM CASHCAT container janitor"
+(`scripts/Remove-StaleMmContainers.ps1`) removes any that are forgotten.
+
 `--variant` and `--inventory-unit variant=positive_units` are repeatable.
 Set the size from the run being compared; the clean run started on 2026-09-19
 uses `sweep1_flat300=798`.

@@ -49,6 +49,7 @@ pub struct LiveExecutionDiagnostics {
     pub orders_rejected: u64,
     pub cancels_submitted: u64,
     pub fills: u64,
+    pub session_fills: u64,
     pub partial_fills: u64,
     pub maker_fills: u64,
     pub taker_fills: u64,
@@ -1841,6 +1842,9 @@ impl HyperliquidLiveBackend {
                 self.observe_inventory_for_timed_exit(unix_ms());
             }
             self.diagnostics.fills += 1;
+            if fill.time >= self.session_started_at_ms {
+                self.diagnostics.session_fills += 1;
+            }
             if let Some(received_ns) = received_ns {
                 self.last_fill_received_ns = Some(received_ns);
                 if let Some(ack_ns) = self.acknowledged_at_ns.remove(&fill.oid) {
@@ -4324,6 +4328,7 @@ mod tests {
         apply_ws_fill(&mut backend, &cloid, checkpoint + 1);
         assert!(!backend.acknowledged_at_ns.contains_key(&7));
         assert_eq!(backend.diagnostics.fills, 1);
+        assert_eq!(backend.diagnostics.session_fills, 1);
         let last_fill = backend.last_fill_received_ns;
         apply_ws_fill(&mut backend, &cloid, checkpoint + 1);
         assert_eq!(backend.diagnostics.fills, 1);
@@ -4344,6 +4349,16 @@ mod tests {
             backend.latency.snapshot().session_summary["ack_to_fill"].samples,
             1
         );
+    }
+
+    #[test]
+    fn recovered_fill_before_session_does_not_count_as_a_canary_fill() {
+        let (_directory, mut backend, cloid) = lifecycle_backend();
+        backend.session_started_at_ms += 2;
+        let old_fill_ms = backend.session_started_at_ms - 1;
+        apply_ws_fill(&mut backend, &cloid, old_fill_ms);
+        assert_eq!(backend.diagnostics.fills, 1);
+        assert_eq!(backend.diagnostics.session_fills, 0);
     }
 
     #[tokio::test]

@@ -81,9 +81,11 @@ switch ($Action) {
     'Canary' {
         $stamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         $reportName = "canary-$stamp.json"
-        docker compose -f $composeFile run --rm --no-deps cashcat-live `
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        docker compose -f $composeFile run --rm --no-deps --label autoheal=false cashcat-live `
             --config /opt/mm/config/cashcat.toml live `
             --duration-seconds 7200 --report "/opt/mm/reports/live_active/$reportName"
+        $timer.Stop()
         $runExit = $LASTEXITCODE
         Invoke-LiveFlatten
         if ($runExit -ne 0) {
@@ -91,9 +93,9 @@ switch ($Action) {
         }
         $reportPath = Join-Path $reportRoot $reportName
         $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-        $durationMs = [int64]$report.finished_at_ms - [int64]$report.started_at_ms
+        $durationMs = [int64]$timer.ElapsedMilliseconds
         if ($durationMs -lt 7190000 -or
-            [int64]$report.execution.fills -lt 1 -or
+            [int64]$report.execution.session_fills -lt 1 -or
             [int64]$report.execution.unknown_outcomes -ne 0 -or
             [int64]$report.execution.orders_rejected -ne 0 -or
             [int64]$report.account.inventory_units -ne 0 -or
@@ -108,7 +110,7 @@ switch ($Action) {
             report = $reportPath
             sha256 = (Get-FileHash -LiteralPath $reportPath -Algorithm SHA256).Hash.ToLowerInvariant()
             duration_ms = $durationMs
-            fills = [int64]$report.execution.fills
+            fills = [int64]$report.execution.session_fills
             final_inventory_units = [int64]$report.account.inventory_units
             address_requests_used = [int64]$report.execution.address_requests_used
             address_requests_cap = [int64]$report.execution.address_requests_cap

@@ -29,6 +29,14 @@ a container. The archive therefore depends on a scheduled task, and nothing
 notices if that task is missing until a window rolls off unarchived —
 `docs/history/README.md`.
 
+**A replay in a container must be `docker run --rm`.** The image inherits the
+compose labels of whichever service last built it (`service=cashcat-live`), so
+a leftover `docker run` container shows in Docker Desktop as a stopped
+"cashcat-live" -- 17 of them on 2026-09-13. The scheduled task "MM CASHCAT
+container janitor" (`scripts/Remove-StaleMmContainers.ps1`, hourly + at logon)
+removes finished mm-live containers older than an hour, never `cashcat-live` or
+`mm-grid-dryrun`; re-register with `-Register` if the task ever goes missing.
+
 Containerised after the 2026-08-27 reboot loss (66 h unnoticed); the compose
 header explains the three mechanisms (`restart`, `stop_signal`, healthcheck +
 autoheal). Registered in `../folder_list.txt` so `start_all.bat` brings it up.

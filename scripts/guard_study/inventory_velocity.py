@@ -81,7 +81,8 @@ def velocity_first_cross(ts, inv, window_ms, threshold) -> float | None:
 def main() -> None:
     sources: dict[str, str] = {}
     for leg in ("crash_guardoff", "calm_guardoff", "full_guardoff"):
-        files = glob.glob(str(RUNS / leg / "replay-*.jsonl"))
+        # .jsonl* also matches replays compressed by compress_reports.py.
+        files = glob.glob(str(RUNS / leg / "replay-*.jsonl*"))
         if files:
             sources[leg] = max(files)
     # Grid logs are zstd now and keep a stable stem; match both schemes.
