@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM builder AS central-checks
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/rust_live/target \
-    cargo test --locked --jobs 2 --manifest-path rust_live/Cargo.toml --release -p cj-data
+    cargo test --locked --jobs 2 --manifest-path rust_live/Cargo.toml --release -p cj-data -p hyperliquid-connector
 
 FROM debian:bookworm-slim
 ARG MM_BUILD_FLAVOR="portable-o3"

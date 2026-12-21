@@ -79,8 +79,9 @@ pub async fn run_market_stream(mut args: MarketStreamArgs) {
         if *args.shutdown.borrow() {
             return;
         }
-        let public_url = std::env::var("HL_PUBLIC_WS").unwrap_or_else(|_| args.ws_url.clone());
-        let attempt = tokio::time::timeout(args.connect_timeout, connect_async(&public_url)).await;
+        let hub = std::env::var("HL_PUBLIC_WS").ok();
+        let public_url = hub.as_deref().unwrap_or(&args.ws_url);
+        let attempt = tokio::time::timeout(args.connect_timeout, connect_async(public_url)).await;
         match attempt {
             Ok(Ok((socket, _))) => {
                 args.metrics
@@ -106,7 +107,7 @@ pub async fn run_market_stream(mut args: MarketStreamArgs) {
                     .store(0, Ordering::Relaxed);
                 backoff_ms = 250;
                 info!(symbol = %args.instrument.symbol, "public market WebSocket connected");
-                match run_connected(&mut args, socket).await {
+                match run_connected(&mut args, socket, hub.is_some()).await {
                     Ok(()) => return,
                     Err(error) => {
                         mark_disconnected(&args, &mut disconnected_at_ms);
@@ -141,6 +142,7 @@ pub async fn run_market_stream(mut args: MarketStreamArgs) {
 async fn run_connected<S>(
     args: &mut MarketStreamArgs,
     socket: tokio_tungstenite::WebSocketStream<S>,
+    from_hub: bool,
 ) -> Result<()>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -148,12 +150,18 @@ where
     let connected_at_ms = crate::types::unix_ms();
     let (mut write, mut read) = socket.split();
     for subscription_type in ["bbo", "trades", "l2Book"] {
+        let mut subscription = json!({"type": subscription_type, "coin": args.instrument.symbol});
+        // The shared feed defaults to slow depth. Match the l2_fast archive
+        // consumed by cj-data and retain the normal direct-venue request.
+        if from_hub && subscription_type == "l2Book" {
+            subscription["fast"] = json!(true);
+        }
         tokio::time::timeout(
             args.connect_timeout,
             write.send(Message::Text(
                 json!({
                     "method": "subscribe",
-                    "subscription": {"type": subscription_type, "coin": args.instrument.symbol}
+                    "subscription": subscription
                 })
                 .to_string()
                 .into(),
@@ -405,9 +413,12 @@ mod tests {
         let (client, server) = tokio::io::duplex(16_384);
         let socket = WebSocketStream::from_raw_socket(client, Role::Client, None).await;
         let mut server = WebSocketStream::from_raw_socket(server, Role::Server, None).await;
-        let task = tokio::spawn(async move { run_connected(&mut args, socket).await });
-        for _ in 0..3 {
-            server.next().await.unwrap().unwrap();
+        let task = tokio::spawn(async move { run_connected(&mut args, socket, true).await });
+        for kind in ["bbo", "trades", "l2Book"] {
+            let message = server.next().await.unwrap().unwrap();
+            let value: serde_json::Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            assert_eq!(value["subscription"]["type"], kind);
+            assert_eq!(value["subscription"].get("fast").is_some(), kind == "l2Book");
         }
         let start_ms = crate::types::unix_ms();
         for offset in 0..3 {
