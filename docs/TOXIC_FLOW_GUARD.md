@@ -185,6 +185,24 @@ strategy starts unlatched, or the test measures nothing.
   economics only work once a 70% cascade is excluded, that is a finding about the
   instrument, not a fixed strategy.
 
+- **0.40 now blocks much of the time, and still beat every higher limit**
+  (2026-12-23). CASHCAT's trading thinned out: VPIN's median is 0.33 to 0.50, so
+  0.40 withholds quotes 22% to 65% of a period. Net P&L in USDC, summed over eight
+  strategies replayed at each limit:
+
+  | scored | 0.40 | 0.45 | 0.50 | 0.55 | 0.60 | 0.70 | off |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | 2026-08-22 (cascade) | -70 | -66 | -77 | -72 | -67 | -71 | -426 |
+  | 10-03 to 10-22 | -137 | -212 | -175 | -122 | -133 | -126 | -126 |
+  | 10-22 to 11-12 | -70 | -66 | -149 | -72 | -74 | -73 | -73 |
+  | 11-12 to 12-03 | -96 | -277 | -352 | -398 | -408 | -407 | -413 |
+  | 12-03 to 12-23 | 286 | 366 | 406 | 387 | 484 | 467 | 418 |
+
+  Chosen on the first two periods, 0.55 leads 0.40 by 13 USDC; on the last two it
+  trails by 201. No limit is reliably better, so 0.40 stays. In the cascade the
+  fast breaker did the work: the limit made no difference, no guard cost six times
+  as much.
+
 ## Configuration
 
 `[flow_guard]` in the config, and a lever in the dry-run grid
