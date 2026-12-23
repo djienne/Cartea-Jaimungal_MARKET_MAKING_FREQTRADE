@@ -60,13 +60,13 @@ Three things bound that, and they are the point rather than an afterthought:
   explicit `dry-run-grid --initialize` command in an empty output directory,
   followed by normal service startup; it never overwrites existing history.
 
-The user-requested reset on 2026-09-19 UTC created `run-1789857749175` for all
-22 rows. Its zero-account checkpoint is at `runs/<run_id>/initial_state.json`;
-actual service startup was 22:46:39 UTC. Initial sizes were recalculated:
-`sweep1_flat300` now uses 798 units (previous run: 636). Use this new checkpoint
-and startup calibration for subsequent comparisons. The old grid directories
-are inactive under `reports/grid_reset_20260920/inactive-old-grid`: automatic
-review blocked their deletion, so they were moved aside without being destroyed.
+The user-requested reset on 2026-12-23 created `run-1798033904068` for all 22
+rows, with the flow guard that follows 24 h of volume. Its zero-account checkpoint
+is at `runs/<run_id>/initial_state.json`; service startup was 13:53 UTC. Sizes
+were recalculated for the lower price: `sweep1_flat300` uses 3203 units (previous
+run: 798). The previous run, `run-1789857749175` (2026-09-19 to 2026-12-23), is
+complete under `reports/grid_reset_20261223/grid_live`, older ones under
+`reports/grid_reset_20260920/inactive-old-grid`.
 
 **Container paths are load-bearing.** Configs set
 `data_dir = "../../scripts/HL_data"`, resolved relative to the *config file*,

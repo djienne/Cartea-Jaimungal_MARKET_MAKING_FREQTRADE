@@ -58,8 +58,8 @@ last built it, so a leftover container appears in Docker Desktop as a stopped
 (`scripts/Remove-StaleMmContainers.ps1`) removes any that are forgotten.
 
 `--variant` and `--inventory-unit variant=positive_units` are repeatable.
-Set the size from the run being compared; the clean run started on 2026-09-19
-uses `sweep1_flat300=798`.
+Set the size from the run being compared; the run started on 2026-12-23
+uses `sweep1_flat300=3203`.
 Without an explicit size, the training prefix sizes each variant automatically.
 Without `--scoring-from`, `--train-fraction` sets the scoring boundary.
 Training excludes observations exchanged or received at/after that boundary.
