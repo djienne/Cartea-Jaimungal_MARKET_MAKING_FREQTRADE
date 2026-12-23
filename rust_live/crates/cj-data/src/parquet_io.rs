@@ -114,29 +114,31 @@ impl MarketDataSet {
         if !cutoff.is_finite() || cutoff <= self.window_start_ms || cutoff >= self.window_end_ms {
             bail!("scoring start must lie strictly inside the requested data window");
         }
-        let mut training = self.clone();
-        let mut scoring = self.clone();
+        // Copy each side only: a period of books is gigabytes.
+        let part = |keep: &dyn Fn(f64, Option<f64>) -> bool, start: f64, end: f64| Self {
+            symbol: self.symbol.clone(),
+            time_source: self.time_source,
+            mids: self.mids.iter().filter(|row| keep(row.ts_ms, row.received_ms)).copied().collect(),
+            trades: self.trades.iter().filter(|row| keep(row.ts_ms, row.received_ms)).cloned().collect(),
+            books: self.books.iter().filter(|row| keep(row.ts_ms, row.received_ms)).cloned().collect(),
+            window_start_ms: start,
+            window_end_ms: end,
+            duplicate_trade_ids_dropped: self.duplicate_trade_ids_dropped,
+            price_shards: self.price_shards.clone(),
+            trade_shards: self.trade_shards.clone(),
+            orderbook_shards: self.orderbook_shards.clone(),
+        };
         // A training observation must have been both produced and received.
-        training
-            .mids
-            .retain(|row| row.ts_ms < cutoff && row.received_ms.unwrap_or(row.ts_ms) < cutoff);
-        training
-            .trades
-            .retain(|row| row.ts_ms < cutoff && row.received_ms.unwrap_or(row.ts_ms) < cutoff);
-        training
-            .books
-            .retain(|row| row.ts_ms < cutoff && row.received_ms.unwrap_or(row.ts_ms) < cutoff);
-        training.window_end_ms = cutoff;
-        scoring
-            .mids
-            .retain(|row| row.received_ms.unwrap_or(row.ts_ms) >= cutoff);
-        scoring
-            .trades
-            .retain(|row| row.received_ms.unwrap_or(row.ts_ms) >= cutoff);
-        scoring
-            .books
-            .retain(|row| row.received_ms.unwrap_or(row.ts_ms) >= cutoff);
-        scoring.window_start_ms = cutoff;
+        let training = part(
+            &|ts, received| ts < cutoff && received.unwrap_or(ts) < cutoff,
+            self.window_start_ms,
+            cutoff,
+        );
+        let scoring = part(
+            &|ts, received| received.unwrap_or(ts) >= cutoff,
+            cutoff,
+            self.window_end_ms,
+        );
         if training.mids.is_empty() || training.trades.is_empty() {
             bail!("replay requires prices and trades in the training partition");
         }
@@ -483,6 +485,49 @@ fn read_batches_unique(path: &Path, seen: &mut HashSet<String>) -> Result<Vec<Re
     reader.map(|batch| project_hub_batch(batch?, seen)).collect()
 }
 
+/// One exchange message as the hub recorded it. Numbers arrive as strings.
+#[derive(Deserialize)]
+struct HubPacket<'a> {
+    channel: &'a str,
+    #[serde(borrow)]
+    data: &'a serde_json::value::RawValue,
+}
+
+#[derive(Deserialize)]
+struct HubLevel<'a> {
+    px: &'a str,
+    sz: &'a str,
+}
+
+#[derive(Deserialize)]
+struct HubBbo<'a> {
+    #[serde(borrow)]
+    bbo: Vec<Option<HubLevel<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct HubBook<'a> {
+    #[serde(borrow)]
+    levels: Vec<Vec<HubLevel<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct HubTrade<'a> {
+    side: &'a str,
+    px: &'a str,
+    sz: &'a str,
+    #[serde(borrow)]
+    tid: &'a serde_json::value::RawValue,
+}
+
+fn hub_number(text: &str) -> Result<f64> {
+    let value = text.parse::<f64>()?;
+    if !value.is_finite() {
+        bail!("non-finite native market observation");
+    }
+    Ok(value)
+}
+
 /// Native payloads are canonical; convert only in memory for the existing estimators.
 fn project_hub_batch(batch: RecordBatch, seen: &mut HashSet<String>) -> Result<RecordBatch> {
     if batch.column_by_name("payload").is_none() { return Ok(batch); }
@@ -490,61 +535,61 @@ fn project_hub_batch(batch: RecordBatch, seen: &mut HashSet<String>) -> Result<R
     let received = numeric_f64(&batch, "received_ns")?;
     let exchange = optional_i64(&batch, "exchange_ms")?;
     let ids = optional_strings(&batch, "event_id")?;
-    let mut rows: Vec<serde_json::Value> = Vec::new();
+    let mut source_rows = Vec::new();
+    let mut quotes: Vec<(Option<f64>, Option<f64>, Option<&str>, Option<String>)> = Vec::new();
+    // Book columns in schema order; a column shorter than the batch ends in nulls.
+    let mut depth: Vec<Vec<Option<f64>>> = vec![Vec::new(); 4 * MAX_BOOK_LEVELS];
     for (i, text) in payloads.iter().enumerate() {
         // The committed compaction output can briefly coexist with its inputs.
         if ids[i].as_ref().is_some_and(|id| !seen.insert(id.clone())) { continue; }
-        let packet: serde_json::Value = serde_json::from_str(text)?;
-        let data = &packet["data"];
-        let base = serde_json::json!({"timestamp": received[i] / 1e9, "exchange_timestamp": exchange[i]});
-        let number = |value: &serde_json::Value| -> Result<f64> {
-            let n = value.as_str().context("native numeric string missing")?.parse::<f64>()?;
-            if !n.is_finite() { bail!("non-finite native market observation"); }
-            Ok(n)
-        };
-        match packet["channel"].as_str() {
-            Some("bbo") => for (side, level) in ["bid", "ask"].iter().zip(data["bbo"].as_array().context("missing BBO")?) {
-                if level.is_null() { continue; }
-                let mut row = base.clone();
-                row["price"] = number(&level["px"])?.into();
-                row["size"] = number(&level["sz"])?.into();
-                row["side"] = (*side).into();
-                rows.push(row);
+        let packet: HubPacket = serde_json::from_str(text)?;
+        let data = packet.data.get();
+        match packet.channel {
+            "bbo" => for (side, level) in ["bid", "ask"].into_iter().zip(serde_json::from_str::<HubBbo>(data)?.bbo) {
+                let Some(level) = level else { continue };
+                source_rows.push(i);
+                quotes.push((Some(hub_number(level.px)?), Some(hub_number(level.sz)?), Some(side), None));
             },
-            Some("trades") => for trade in data.as_array().context("missing trades")? {
-                let mut row = base.clone();
-                row["price"] = number(&trade["px"])?.into();
-                row["size"] = number(&trade["sz"])?.into();
-                row["side"] = match trade["side"].as_str() { Some("B") => "buy", Some("A") => "sell", _ => bail!("invalid aggressor") }.into();
-                row["trade_id"] = trade["tid"].to_string().into();
-                rows.push(row);
+            "trades" => for trade in serde_json::from_str::<Vec<HubTrade>>(data)? {
+                let side = match trade.side { "B" => "buy", "A" => "sell", _ => bail!("invalid aggressor") };
+                source_rows.push(i);
+                quotes.push((Some(hub_number(trade.px)?), Some(hub_number(trade.sz)?), Some(side), Some(trade.tid.get().to_owned())));
             },
-            Some("l2Book") => {
-                let mut row = base;
-                for (side, levels) in ["bid", "ask"].iter().zip(data["levels"].as_array().context("missing levels")?) {
-                    for (j, level) in levels.as_array().context("invalid book side")?.iter().enumerate() {
-                        row[format!("{side}_price_{j}")] = number(&level["px"])?.into();
-                        row[format!("{side}_size_{j}")] = number(&level["sz"])?.into();
+            "l2Book" => {
+                let row = source_rows.len();
+                for (side, levels) in serde_json::from_str::<HubBook>(data)?.levels.iter().take(2).enumerate() {
+                    for (j, level) in levels.iter().enumerate() {
+                        let values = [hub_number(level.px)?, hub_number(level.sz)?];
+                        if j >= MAX_BOOK_LEVELS { continue; }
+                        for (field, value) in values.into_iter().enumerate() {
+                            let column = &mut depth[4 * j + 2 * side + field];
+                            column.resize(row, None);
+                            column.push(Some(value));
+                        }
                     }
                 }
-                rows.push(row);
+                source_rows.push(i);
+                quotes.push((None, None, None, None));
             }
             _ => bail!("unexpected stream in market-data partition"),
         }
     }
-    let mut fields = vec![Field::new("timestamp", DataType::Float64, false), Field::new("exchange_timestamp", DataType::Int64, true)];
-    let mut columns: Vec<ArrayRef> = vec![Arc::new(Float64Array::from(rows.iter().map(|r| r["timestamp"].as_f64()).collect::<Vec<_>>())),
-        Arc::new(Int64Array::from(rows.iter().map(|r| r["exchange_timestamp"].as_i64()).collect::<Vec<_>>()))];
-    let mut numeric = vec!["price".to_string(), "size".to_string()];
-    for i in 0..20 { for side in ["bid", "ask"] { for field in ["price", "size"] { numeric.push(format!("{side}_{field}_{i}")); } } }
-    for name in numeric {
-        fields.push(Field::new(&name, DataType::Float64, true));
-        columns.push(Arc::new(Float64Array::from(rows.iter().map(|r| r[&name].as_f64()).collect::<Vec<_>>())));
+    let mut fields = vec![Field::new("timestamp", DataType::Float64, false), Field::new("exchange_timestamp", DataType::Int64, true),
+        Field::new("price", DataType::Float64, true), Field::new("size", DataType::Float64, true)];
+    let mut columns: Vec<ArrayRef> = vec![
+        Arc::new(source_rows.iter().map(|i| Some(received[*i] / 1e9)).collect::<Float64Array>()),
+        Arc::new(source_rows.iter().map(|i| exchange[*i]).collect::<Int64Array>()),
+        Arc::new(quotes.iter().map(|row| row.0).collect::<Float64Array>()),
+        Arc::new(quotes.iter().map(|row| row.1).collect::<Float64Array>())];
+    for (index, mut column) in depth.into_iter().enumerate() {
+        let name = ["bid_price", "bid_size", "ask_price", "ask_size"][index % 4];
+        fields.push(Field::new(format!("{name}_{}", index / 4), DataType::Float64, true));
+        column.resize(source_rows.len(), None);
+        columns.push(Arc::new(Float64Array::from(column)));
     }
-    for name in ["side", "trade_id"] {
-        fields.push(Field::new(name, DataType::Utf8, true));
-        columns.push(Arc::new(StringArray::from(rows.iter().map(|r| r[name].as_str()).collect::<Vec<_>>())));
-    }
+    fields.extend([Field::new("side", DataType::Utf8, true), Field::new("trade_id", DataType::Utf8, true)]);
+    columns.push(Arc::new(quotes.iter().map(|row| row.2).collect::<StringArray>()));
+    columns.push(Arc::new(quotes.iter().map(|row| row.3.as_deref()).collect::<StringArray>()));
     Ok(RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)?)
 }
 

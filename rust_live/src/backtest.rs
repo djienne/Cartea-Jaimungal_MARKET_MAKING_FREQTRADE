@@ -35,6 +35,8 @@ pub(crate) struct Request<'a> {
     pub report: Option<&'a Path>,
     /// Where the leaderboard-shaped summary goes.
     pub board: Option<&'a Path>,
+    /// Write each variant's event log beside its report.
+    pub event_log: bool,
     pub train_fraction: f64,
     pub scoring_from: Option<u64>,
     pub inventory_units: Vec<String>,
@@ -123,7 +125,7 @@ pub(crate) async fn run(
         &base.calibration,
         range,
     )?;
-    let (training, scoring) = if let Some(start) = request.scoring_from {
+    let (training, mut scoring) = if let Some(start) = request.scoring_from {
         data.split_at(start as f64)?
     } else {
         data.split_for_replay(request.train_fraction)?
@@ -150,6 +152,18 @@ pub(crate) async fn run(
         scoring_end_ms = scoring.window_end_ms,
         "backtest window loaded"
     );
+    // One ordered event list for every variant: `[runtime]` cannot be
+    // overridden, so the freshness rule is the same for all. The rows behind
+    // it are then only a second copy of gigabytes.
+    let source = ParquetReplaySource::with_freshness(
+        &scoring,
+        &instrument,
+        base.runtime.market_stale_ms,
+    )?;
+    drop(data);
+    scoring.mids = Vec::new();
+    scoring.trades = Vec::new();
+    scoring.books = Vec::new();
 
     // Same argument: `[calibration]` cannot be overridden, so the fit is shared
     // by every variant that does not carry a frozen `parameter_profile`.
@@ -207,6 +221,7 @@ pub(crate) async fn run(
                 shared_snapshot.as_ref(),
                 &training,
                 &scoring,
+                source.clone(),
                 bucket_units,
                 &report_stem,
                 started_at_ms,
@@ -375,6 +390,7 @@ async fn score_one(
     shared_snapshot: Option<&CalibrationSnapshot>,
     training: &MarketDataSet,
     scoring: &MarketDataSet,
+    source: ParquetReplaySource,
     bucket_units: i64,
     report_stem: &Path,
     started_at_ms: u64,
@@ -473,16 +489,20 @@ async fn score_one(
             config.live.emergency_flatten_max_slippage_bps,
             config.runtime.market_stale_ms,
         )?,
-        logger: JsonlEventLogger::create_with_rotation(
-            &run_root,
-            "events",
-            LogBackpressure::BlockWhenFull,
-            LogFormat::Zstd,
-            LogRotation {
-                max_bytes: config.storage.live_log_max_mb * 1_024 * 1_024,
-                keep: config.storage.live_log_keep,
-            },
-        )?,
+        logger: if request.event_log {
+            JsonlEventLogger::create_with_rotation(
+                &run_root,
+                "events",
+                LogBackpressure::BlockWhenFull,
+                LogFormat::Zstd,
+                LogRotation {
+                    max_bytes: config.storage.live_log_max_mb * 1_024 * 1_024,
+                    keep: config.storage.live_log_keep,
+                },
+            )?
+        } else {
+            JsonlEventLogger::disabled()
+        },
         report_path: run_root.with_extension("json"),
         peak_equity_usdc: config.dry_run.starting_equity_usdc,
         guard: FlowGuard::new(config.flow_guard.clone()),
@@ -505,11 +525,6 @@ async fn score_one(
     // Drawdown is over the scored window, even when lifetime accounting is restored.
     variant.peak_equity_usdc = initial_account.equity_usdc;
     variant.max_drawdown_usdc = 0.0;
-    let source = ParquetReplaySource::with_freshness(
-        scoring,
-        instrument,
-        variant.config.runtime.market_stale_ms,
-    )?;
     replay.execution = ReplayDiagnostics {
         revision: "receipt-flow-v1".into(),
         clock: "collector_receive_time; missing values fall back to exchange_time".into(),

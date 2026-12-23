@@ -23,11 +23,11 @@ mm-live --config config/cashcat_dryrun_realistic.toml dry-run
 mm-live --config config/cashcat.toml live          # real money, explicit, gated
 ```
 
-**The grid is the only service in that file** since 2026-09-10. Replay and the
-period archive are host commands now: only things that must run continuously get
-a container. The archive therefore depends on a scheduled task, and nothing
-notices if that task is missing until a window rolls off unarchived —
-`docs/history/README.md`.
+**The grid is the only service in that file** since 2026-09-10. The period archive
+is a scheduled task that replays in a `docker run --rm` container from the grid's
+image. From 2026-10-22 to 2026-12-23 every archive replay failed unnoticed: it
+needed a host binary that was gone and read a tape that had stopped on 2026-10-09.
+Failures are now retried nightly and the task returns 1 — `docs/history/README.md`.
 
 **A replay in a container must be `docker run --rm`.** The image inherits the
 compose labels of whichever service last built it (`service=cashcat-live`), so

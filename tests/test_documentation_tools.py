@@ -57,7 +57,7 @@ def test_replay_headline_reports_the_window_and_the_rows(tmp_path):
 
     text = "\n".join(archive_period.replay_headline(path))
     assert "150 ms assumed latency" in text
-    assert "first 5% sizes orders and fits recalibrated rows" in text
+    assert "first 5.0% sizes orders and fits recalibrated rows" in text
     assert "frozen profiles bypass fitting" in text
     assert "not independent holdouts" in text
     assert "| flatten300 | +11.20 | 217 | 0 |" in text
@@ -131,6 +131,34 @@ def test_history_discovery_and_downsampling_preserve_run_boundaries(tmp_path):
     frame = pd.read_csv(output)
     assert stats["rows"] == 2
     assert set(frame["run_started_ms"]) == {100, 200}
+
+
+def test_a_failed_replay_is_retried_until_its_recordings_expire(tmp_path, monkeypatch):
+    out, hub = tmp_path / "history", tmp_path / "hub"
+    # The recordings start inside the second period; the first has none left.
+    (hub / "events" / "CASHCAT" / "trades" / "2026-10-01").mkdir(parents=True)
+    for day in ("2026-09-10", "2026-10-01", "2026-10-22"):
+        (out / (day + "_CASHCAT")).mkdir(parents=True)
+        (out / (day + "_CASHCAT") / "replay_FAILED.log").write_text("no binary")
+    commands, code = [], 1
+    monkeypatch.setattr(
+        archive_period, "run", lambda command, label: (commands.append(command[-1]), (code, "boom"))[1]
+    )
+    argv = ["--out", str(out), "--data-dir", str(hub), "--cadence-days", "99999"]
+    log = out / "2026-10-22_CASHCAT" / "replay_FAILED.log"
+
+    assert archive_period.main(argv) == 1
+    assert log.read_text() == "boom"
+    code = 0
+    assert archive_period.main(argv) == 0
+    assert not log.exists()
+    assert archive_period.main(argv) == 0
+    assert len(commands) == 2, "a repaired period is not replayed again"
+    day = archive_period.midnight_ms
+    # A day of recordings fits the model before anything is scored.
+    window = "--from %d --scoring-from %d --to %d" % (
+        day("2026-10-01"), day("2026-10-02"), day("2026-10-22"))
+    assert all(window in command for command in commands)
 
 
 def test_plotter_resolves_the_active_run_from_grid_state(tmp_path):

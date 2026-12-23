@@ -65,6 +65,8 @@ Without `--scoring-from`, `--train-fraction` sets the scoring boundary.
 Training excludes observations exchanged or received at/after that boundary.
 Calibration and VPIN scale are shared; frozen parameter profiles skip fitting.
 An omitted `--from` / `--to` uses the configured calibration window.
+`--no-event-log` skips the per-variant event logs: same results, about 20 times
+less simulation time. Use it unless you need to read single events.
 
 `--initial-state historical-grid_state.json` restores the accounts, sizes,
 daily losses and stopped variants using the grid restart path; orders, pending
@@ -351,7 +353,6 @@ for the recorded equity history. `equity_history.csv` is not rotated.
 ## The period archive — what outlives the tape
 
 `scripts/archive_period.py` writes a full replay of every grid variant, the
-leaderboard and the period P&L under `docs/history/` every 21 days, ahead of the
-collector's retention (`CASHCAT_RETENTION_MINUTES` in
-`HYPERLIQUID_DATA/docker-compose.yml`). Cadence, the scheduled task it now needs, failure
-handling and the manual commit step: `history/README.md`.
+leaderboard and the period P&L under `docs/history/` every 21 days, before the
+shared recordings expire after 90. Cadence, scheduled task, retries and the
+manual commit step: `history/README.md`.

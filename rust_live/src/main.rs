@@ -108,6 +108,11 @@ enum Command {
         /// `leaderboard.json`, so the same viewer renders both.
         #[arg(long)]
         board: Option<PathBuf>,
+        /// Skip the per-variant event logs, which are most of the run time.
+        /// The board and the session reports are the same without them; only
+        /// `--against-live` reads them back.
+        #[arg(long, conflicts_with = "against_live")]
+        no_event_log: bool,
         /// Fraction of the window used only to fit and size, never scored.
         ///
         /// Small when reproducing a live row: the grid was never trained on
@@ -430,6 +435,7 @@ async fn run_command(cli: Cli, config: AppConfig) -> Result<()> {
         Command::Replay {
             report,
             board,
+            no_event_log,
             train_fraction,
             scoring_from,
             inventory_unit,
@@ -453,6 +459,7 @@ async fn run_command(cli: Cli, config: AppConfig) -> Result<()> {
                 backtest::Request {
                     report: report.as_deref(),
                     board: board.as_deref(),
+                    event_log: !no_event_log,
                     train_fraction,
                     scoring_from: scoring_from.as_deref().map(parse_utc_ms).transpose()?,
                     inventory_units: inventory_unit,

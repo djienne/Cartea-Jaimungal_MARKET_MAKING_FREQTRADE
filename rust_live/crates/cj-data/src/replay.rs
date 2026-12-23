@@ -31,9 +31,11 @@ fn book_levels(
         .collect()
 }
 
+/// Cloning shares the ordered events and starts again from the first one.
 #[derive(Debug)]
 pub struct ParquetReplaySource {
-    events: std::vec::IntoIter<MarketEvent>,
+    events: std::sync::Arc<[MarketEvent]>,
+    next: usize,
     pub receive_time_fallbacks: usize,
     pub rejected_touches: usize,
 }
@@ -141,7 +143,8 @@ impl ParquetReplaySource {
             normalized.push(MarketEvent::Bbo(bbo));
         }
         Ok(Self {
-            events: normalized.into_iter(),
+            events: normalized.into(),
+            next: 0,
             receive_time_fallbacks,
             rejected_touches,
         })
@@ -151,7 +154,20 @@ impl ParquetReplaySource {
 #[async_trait]
 impl MarketDataSource for ParquetReplaySource {
     async fn next_event(&mut self) -> Result<Option<MarketEvent>> {
-        Ok(self.events.next())
+        let event = self.events.get(self.next).cloned();
+        self.next += 1;
+        Ok(event)
+    }
+}
+
+impl Clone for ParquetReplaySource {
+    fn clone(&self) -> Self {
+        Self {
+            events: self.events.clone(),
+            next: 0,
+            receive_time_fallbacks: self.receive_time_fallbacks,
+            rejected_touches: self.rejected_touches,
+        }
     }
 }
 
@@ -377,6 +393,12 @@ mod tests {
             b.push(event);
         }
         assert_eq!(a, b);
+        // A clone of a used source replays everything, not what was left.
+        let mut again = first.clone();
+        for event in &a {
+            assert_eq!(again.next_event().await.unwrap().as_ref(), Some(event));
+        }
+        assert!(again.next_event().await.unwrap().is_none());
         assert!(matches!(a[0], MarketEvent::Trade(_)));
     }
 }

@@ -23,11 +23,9 @@
 # image now, so a rebuild never contends with a live run.
 #
 # WHAT IS DELIBERATELY NOT HERE. Only things that must run continuously get a
-# container: this grid, and the collectors in HYPERLIQUID_DATA. Replay and the
-# period archive are commands run from time to time, so they are host binaries
-# -- `mm-live replay` and `scripts/archive_period.py`. The archiver used to be a
-# service here; the trade is that the 21-day archive now needs a scheduled task
-# rather than a restart policy, and the tape it protects rolls off on a clock.
+# container: this grid, and the collectors in HYPERLIQUID_DATA. The 21-day period
+# archive (`scripts/archive_period.py`) is a scheduled task that replays in a
+# throwaway container from this same image.
 services:
   mm-grid-dryrun:
     build:

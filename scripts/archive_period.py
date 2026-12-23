@@ -1,34 +1,23 @@
 #!/usr/bin/env python3
-"""Archive one retention window before the collector deletes it.
+"""Archive each period of the CASHCAT grid before the recordings expire.
 
-WHY THIS EXISTS. `hl-cashcat-collector` keeps a bounded tape
-(`CASHCAT_RETENTION_MINUTES` in HYPERLIQUID_DATA/docker-compose.yml -- the one
-place that value is set) and deletes everything older. Two
-irreplaceable things ride that clock:
+WHY THIS EXISTS. The shared Hyperliquid recordings (HYPERLIQUID_DATA/data/hub)
+are kept 90 days. A replay can only score a window while its shards exist, and
+the grid's own event logs rotate at ~34 days, so once a period expires neither
+can ever be produced again.
 
-1. **Replay.** A replay can only score a window while its Parquet shards exist.
-   Once a period rolls off, no replay can ever be run against it again -- not
-   re-run more cheaply, not re-run at all.
-2. **The dry-run grid.** Its event logs rotate at ~34 days
-   (`--log-max-mb 64 --log-keep 3`), so grid history expires too.
+Every `--cadence-days` this writes a period directory holding a replay of every
+grid variant plus the grid's P&L curve, small enough to commit. Both cover the
+same span: from the previous archive's date to this one's. A failed replay
+leaves `replay_FAILED.log`; every later run retries it while the recordings
+exist, and the exit code stays 1 until it succeeds.
 
-Every `--cadence-days` this attempts to write a period directory holding a fresh
-replay plus the grid's P&L curve, small enough to commit. The margin for retrying
-an interrupted or failed attempt is retention minus cadence; the failure is
-harmless only if a successful `--force` rerun lands before that margin expires.
-
-TWO WINDOW CONVENTIONS, deliberately different, both recorded in the period
-README:
-
-- the **replay** scores the whole tape currently on disk (up to the retention
-  window), so
-  consecutive archives overlap -- that overlap is the safety margin;
-- the **grid curve** is sliced to the period since the last archive, preserving
-  `run_started_ms` boundaries so independent runs are never spliced.
+The replay runs in a throwaway container from the grid's own image, so it scores
+with exactly the program that trades and needs no toolchain on the host.
 
 Usage:
     python scripts/archive_period.py --dry-run     # what would be written
-    python scripts/archive_period.py               # archive if due
+    python scripts/archive_period.py               # retry failures, archive if due
     python scripts/archive_period.py --force       # archive regardless
 
 The cadence is the Windows task "MM CASHCAT period archive", daily at 04:30;
@@ -39,66 +28,33 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import glob
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 
-SHARD_RE = re.compile(r"_(\d{13})\.parquet$")
-
-# A symbol qualifies for archiving if its tape spans more than this. The
-# long-retention collector sits far above the line and the 3-day controls far
-# below, so the split is unambiguous without
-# this repo having to read another project's compose file. A long-retention coin
-# added later is picked up automatically once its tape grows past the line.
-DEFAULT_MIN_TAPE_DAYS = 7.0
+# The image the grid runs (docker-compose.yml): one simulator for both.
+IMAGE = "mm-live:grid-receipt-flow-v1"
+HUB = ROOT.parent / "HYPERLIQUID_DATA" / "data" / "hub"
+DAY_MS = 86_400_000
 
 # A period holds a leaderboard, ~22 session reports and a thinned P&L curve.
 # The 2026-08-30 archive was 0.2 MB; 50 MB is generous headroom and still far
 # below anything that hurts a clone.
 SIZE_BUDGET_BYTES = 50 * 1024 * 1024
 
-# A replay is only meaningful for a symbol that has both a dry-run config and a
-# grid spec: those carry the instrument's tick size, lot base and variant rows.
-# A symbol with a long tape but no profile is refused rather than archived with
-# another asset's numbers.
 CONFIGS = ROOT / "rust_live" / "config"
 
 
-def instrument_profile(symbol):
-    """The (config, grid spec) pair for a symbol, or None when it has none."""
-    config = CONFIGS / ("%s_dryrun_realistic.toml" % symbol.lower())
-    spec = CONFIGS / ("grid_%s.toml" % symbol.lower())
-    return (config, spec) if config.exists() and spec.exists() else None
-
-
-def mm_live_binary():
-    """The natively built trader binary.
-
-    Replay is a command run from time to time, not a service, so it is a host
-    binary rather than a container: only the collectors and the dry-run grid
-    need to run continuously. `MM_LIVE_BIN` overrides for an unusual layout.
-    Needs a binary built with the default `backtest` feature; a
-    `--no-default-features` build has no `replay` subcommand, so the archive
-    step fails with a usage error rather than a missing binary.
-    """
-    override = os.environ.get("MM_LIVE_BIN")
-    if override:
-        return Path(override)
-    suffix = ".exe" if os.name == "nt" else ""
-    for profile in ("release", "debug"):
-        candidate = ROOT / "rust_live" / "target" / profile / ("mm-live" + suffix)
-        if candidate.exists():
-            return candidate
-    return None
+def symbols():
+    """Instruments with both a dry-run config and a grid spec to replay."""
+    names = (path.stem.removeprefix("grid_") for path in sorted(CONFIGS.glob("grid_*.toml")))
+    return [n.upper() for n in names if (CONFIGS / (n + "_dryrun_realistic.toml")).exists()]
 
 
 def log(message):
@@ -110,47 +66,19 @@ def utc(ms):
     return dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
-# --------------------------------------------------------------------------
-# Tape inspection
-# --------------------------------------------------------------------------
+def midnight_ms(day):
+    stamp = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc)
+    return int(stamp.timestamp() * 1000)
 
 
-def tape_span(data_dir, symbol):
-    """(oldest_ms, newest_ms, shard_count) from shard filenames, or None.
+def scoring_start(data_dir, symbol, since_ms):
+    """`since_ms`, moved up so a day of recordings precedes it; None without any.
 
-    Filenames, not file contents: the collector stamps the flush time into the
-    name and both readers in this project already select shards that way, so the
-    span costs one directory listing rather than opening 4,000 Parquet files.
+    That day only fits the model and sizes the orders, as the grid does from
+    live data at startup; it is not scored.
     """
-    stamps = []
-    for stream in ("trades", "prices", "orderbooks"):
-        for path in glob.glob(str(Path(data_dir) / symbol / stream / "*.parquet")):
-            match = SHARD_RE.search(path)
-            if match:
-                stamps.append(int(match.group(1)))
-    if not stamps:
-        return None
-    return min(stamps), max(stamps), len(stamps)
-
-
-def qualifying_symbols(data_dir, min_days):
-    """Symbols whose tape is long enough to be worth archiving."""
-    found = []
-    data_dir = Path(data_dir)
-    if not data_dir.is_dir():
-        return found
-    for entry in sorted(os.listdir(data_dir)):
-        if not (data_dir / entry).is_dir():
-            continue
-        span = tape_span(data_dir, entry)
-        if span is None:
-            continue
-        days = (span[1] - span[0]) / 86_400_000
-        if days > min_days:
-            found.append(entry)
-        else:
-            log("  skip %s: %.1f d tape, under the %.0f d line" % (entry, days, min_days))
-    return found
+    days = sorted(p.name for p in (Path(data_dir) / "events" / symbol / "trades").glob("????-??-??"))
+    return max(since_ms, midnight_ms(days[0]) + DAY_MS) if days else None
 
 
 # --------------------------------------------------------------------------
@@ -158,18 +86,15 @@ def qualifying_symbols(data_dir, min_days):
 # --------------------------------------------------------------------------
 
 
-def last_period(out_dir, symbol):
-    """The newest existing period for this symbol, by the date in its name."""
-    newest = None
+def periods(out_dir, symbol):
+    """[(directory, start of its date in ms)], oldest first."""
+    found = []
     for path in sorted(Path(out_dir).glob("*_" + symbol)):
         try:
-            stamp = dt.datetime.strptime(path.name.split("_")[0], "%Y-%m-%d")
+            found.append((path, midnight_ms(path.name.split("_")[0])))
         except ValueError:
             continue
-        stamp = stamp.replace(tzinfo=dt.timezone.utc)
-        if newest is None or stamp > newest[1]:
-            newest = (path, stamp)
-    return newest
+    return found
 
 
 def is_due(out_dir, symbol, cadence_days, now):
@@ -180,10 +105,11 @@ def is_due(out_dir, symbol, cadence_days, now):
     Windows updates it can plausibly never fire -- the same class of failure
     that cost this project a 46 h grid run and a 19.65 h feed blackout.
     """
-    previous = last_period(out_dir, symbol)
-    if previous is None:
+    known = periods(out_dir, symbol)
+    if not known:
         return True, "no previous archive; establishing the baseline"
-    age = (now - previous[1]).total_seconds() / 86_400
+    previous = known[-1]
+    age = now.timestamp() / 86_400 - previous[1] / DAY_MS
     if age >= cadence_days:
         return True, "last archive %s is %.1f d old" % (previous[0].name, age)
     return False, "last archive %s is %.1f d old, due at %.0f d" % (
@@ -275,6 +201,41 @@ def run(command, label):
     return done.returncode, tail
 
 
+def replay(period_dir, symbol, start_ms, until_ms, data_dir):
+    """Score every grid variant over the period; keep the log if it fails.
+
+    The container has its own run directory, so it cannot touch the grid's
+    state. Only the JSON board and reports are kept, so no event logs.
+    """
+    name = symbol.lower()
+    score = (
+        "mm-live --config /opt/mm/config/%s_dryrun_realistic.toml replay"
+        " --grid /opt/mm/config/grid_%s.toml --all-variants --no-event-log"
+        " --from %d --scoring-from %d --to %d"
+        " --board /tmp/replay_leaderboard.json --report /tmp/replay"
+        " && cp /tmp/replay*.json /out/"
+        % (name, name, start_ms - DAY_MS, start_ms, until_ms)
+    )
+    code, tail = run(
+        [
+            "docker", "run", "--rm", "--name", "mm-archive-replay", "--cpus", "1", "--memory", "16g",
+            "--no-healthcheck",  # the image's probe reads the running grid's leaderboard
+            "-v", "%s:/opt/mm/config:ro" % CONFIGS,
+            "-v", "%s:/opt/scripts/HL_data:ro" % Path(data_dir).resolve(),
+            "-v", "%s:/out" % Path(period_dir).resolve(),
+            "--entrypoint", "sh", IMAGE, "-c", score,
+        ],
+        "replay",
+    )
+    failure = Path(period_dir) / "replay_FAILED.log"
+    if code == 0:
+        failure.unlink(missing_ok=True)
+    else:
+        failure.write_text(tail, encoding="utf-8")
+        log("  replay failed; keeping the period with its failure log")
+    return code == 0
+
+
 # --------------------------------------------------------------------------
 # The period README
 # --------------------------------------------------------------------------
@@ -302,7 +263,7 @@ def replay_headline(board_json):
             utc(window["scoring_end_ms"]),
             window.get("latency_ms", "?"),
         ),
-        "- prefix: first %.0f%% sizes orders and fits recalibrated rows; frozen profiles bypass fitting"
+        "- prefix: first %.1f%% sizes orders and fits recalibrated rows; frozen profiles bypass fitting"
         % (100.0 * float(window.get("train_fraction", 0.0)),),
         "- Frozen-profile results before their original fitting/selection dates are in-sample; overlapping archives are not independent holdouts.",
     ] + leaderboard_headline(board_json)[2:]
@@ -348,59 +309,48 @@ def leaderboard_headline(path):
     return lines
 
 
-def write_readme(period_dir, symbol, facts):
-    span = facts["tape_span"]
+def write_readme(period_dir, symbol, since_ms, until_ms):
+    """Describe a period from the files in it, so a retried one reads the same."""
+    period_dir = Path(period_dir)
+    board = period_dir / "replay_leaderboard.json"
+    ranking = period_dir / "grid_leaderboard.json"
     body = [
-        "# %s - period archived %s" % (symbol, facts["archived_at"]),
+        "# %s - period archived %s" % (symbol, period_dir.name.split("_")[0]),
         "",
-        "Written by `scripts/archive_period.py` because the collector keeps only",
-        "%s and this window would otherwise be deleted. A replay can only score a"
-        % facts["retention_note"],
-        "window while its Parquet shards exist, so once this period rolls off the tape",
-        "these files are the only remaining record of it.",
+        "Written by `scripts/archive_period.py` because the recordings behind it expire",
+        "after 90 days: from then on these files are the only record of the period.",
         "",
-        "## Provenance",
-        "",
-        "- tape scored: **%.1f days** (%s -> %s UTC), %d shards"
-        % (span["days"], utc(span["oldest_ms"]), utc(span["newest_ms"]), span["shards"]),
-        "- grid curve sliced from: %s UTC%s"
-        % (
-            utc(facts["grid_since_ms"]),
-            " (all history - first archive)" if facts["first_archive"] else "",
-        ),
-        "- build: `%s`" % facts.get("git_revision", "unknown"),
-        "",
-        "The two windows differ on purpose. The replay scores the whole tape on disk, so",
-        "consecutive archives overlap and a skipped cycle still loses nothing; the grid",
-        "curve covers only the period since the last archive. Run boundaries remain explicit",
-        "through `run_started_ms`; archive periods do not overlap.",
+        "- period: %s -> %s UTC" % (utc(since_ms), utc(until_ms)),
         "",
         "## Replay",
         "",
-        "The same variants the grid ran, scored offline by the same simulator over the",
-        "window above. Rows are directly comparable to the grid table below, but they are",
-        "not the same measurement: the replay is one continuous pass at an assumed",
-        "latency, while a grid row may be stitched across restarts. See",
+        "The variants the grid runs, scored offline by the same simulator. Rows are not",
+        "the same measurement as the grid table below: the replay starts flat and is one",
+        "continuous pass over this period at an assumed latency, while a grid row is the",
+        "running total of the whole run and may be stitched across restarts. See",
         "`docs/DRY_RUN_GRID.md` for the fidelity limits.",
         "",
     ]
-    body += facts["replay_lines"]
+    body += (
+        replay_headline(board) if board.exists()
+        else ["- **the replay failed**; see `replay_FAILED.log`"]
+    )
     body += ["", "## Dry-run grid", ""]
-    body += facts["grid_lines"]
+    body += leaderboard_headline(ranking) if ranking.exists() else ["- no grid run found"]
     body += [
         "",
         "## Files",
         "",
         "| file | what it is |",
         "| --- | --- |",
-        "| `replay_leaderboard.json` | every grid variant, replayed over the tape above |",
-        "| `replay-<variant>.json` | that variant's full session report |",
+        "| `replay_leaderboard.json` | every grid variant, replayed over the period |",
+        "| `replay-<variant>.json` | that variant's full session report, with the program build |",
         "| `grid_leaderboard.json` | the grid's ranking at the moment of archiving |",
         "| `grid_equity_curve.csv.zst` | the period's P&L curve, thinned and compressed |",
         "| `grid_pnl_curve.png` | that curve, rendered |",
         "",
     ]
-    (Path(period_dir) / "README.md").write_text("\n".join(body) + "\n", encoding="utf-8")
+    (period_dir / "README.md").write_text("\n".join(body) + "\n", encoding="utf-8")
 
 
 # --------------------------------------------------------------------------
@@ -409,21 +359,20 @@ def write_readme(period_dir, symbol, facts):
 
 
 def archive(symbol, args, now):
-    span = tape_span(args.data_dir, symbol)
-    if span is None:
-        log("  %s: no tape, nothing to archive" % symbol)
+    """Write the period since the last archive. True when its replay succeeded."""
+    known = periods(args.out, symbol)
+    today = now.strftime("%Y-%m-%d")
+    final_dir = Path(args.out) / ("%s_%s" % (today, symbol))
+    since_ms = max((start for path, start in known if path != final_dir), default=0)
+    until_ms = midnight_ms(today)
+    start_ms = scoring_start(args.data_dir, symbol, since_ms)
+    if start_ms is None or start_ms >= until_ms:
+        log("  %s: no recordings for this period under %s" % (symbol, args.data_dir))
         return False
-    oldest_ms, newest_ms, shards = span
-    days = (newest_ms - oldest_ms) / 86_400_000
-
-    final_dir = Path(args.out) / ("%s_%s" % (now.strftime("%Y-%m-%d"), symbol))
-    previous = last_period(args.out, symbol)
-    grid_since_ms = int(previous[1].timestamp() * 1000) if previous is not None else 0
-
-    log("  %s: tape %.1f d, %d shards -> %s" % (symbol, days, shards, final_dir.name))
+    log("  %s: %s -> %s UTC -> %s" % (symbol, utc(start_ms), utc(until_ms), final_dir.name))
     if args.dry_run:
         log("  --dry-run: stopping before the replay")
-        return False
+        return True
 
     # Build in `.partial` and rename at the end, so a period directory only ever
     # exists complete. The replay takes many minutes and the artifacts land one
@@ -435,64 +384,18 @@ def archive(symbol, args, now):
         shutil.rmtree(period_dir)
     period_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. The replay: every variant of the grid spec, over the whole tape on
-    #    disk. The train fraction is small because this scores a window the
-    #    grid itself ran; a large prefix would throw most of the comparison
-    #    away to refit parameters the grid already had.
-    binary = mm_live_binary()
-    config, spec = instrument_profile(symbol)
-    if binary is None:
-        (period_dir / "replay_FAILED.log").write_text(
-            "no mm-live binary; build it with `cargo build --release` in rust_live/",
-            encoding="utf-8",
-        )
-        log("  no mm-live binary found; keeping the period with its failure log")
-    else:
-        # The session reports are written to scratch, then only their JSON is
-        # copied in. A replay also writes a per-variant event log beside each
-        # report, and over a 25-day tape those are ~60 MB PER VARIANT -- 1.6 GB
-        # for the spec, into a directory whose whole premise is being small
-        # enough to commit. The logs are a debugging artifact of one run, not
-        # evidence about the window, so they are not archived at all.
-        with tempfile.TemporaryDirectory(prefix="mm-archive-") as scratch:
-            _, tail = run(
-                [
-                    binary,
-                    "--config", config,
-                    "replay",
-                    "--grid", spec,
-                    "--all-variants",
-                    # The whole tape, explicitly. Without a range `mm-live
-                    # replay` falls back to the config's
-                    # `calibration.window_minutes` (two hours) ending at the
-                    # newest shard -- a calibration window, not an archive, and
-                    # it fails closed on InsufficientData long before it
-                    # produces anything worth keeping.
-                    "--from", str(oldest_ms),
-                    "--to", str(newest_ms),
-                    "--train-fraction", str(args.train_fraction),
-                    "--board", period_dir / "replay_leaderboard.json",
-                    "--report", Path(scratch) / "replay",
-                ],
-                "mm-live replay",
-            )
-            for report in sorted(Path(scratch).glob("replay-*.json")):
-                shutil.copy2(report, period_dir / report.name)
-        if not (period_dir / "replay_leaderboard.json").exists():
-            (period_dir / "replay_FAILED.log").write_text(tail, encoding="utf-8")
-            log("  replay produced no artifact; keeping the period with its failure log")
+    # 1. The replay.
+    replayed = replay(period_dir, symbol, start_ms, until_ms, args.data_dir)
 
     # 2. The grid: leaderboard, the period's slice of the curve, and the render.
-    grid_lines = ["- no grid run found"]
     leaderboard = Path(args.grid_dir) / "leaderboard.json"
     if leaderboard.exists():
         shutil.copy2(leaderboard, period_dir / "grid_leaderboard.json")
-        grid_lines = leaderboard_headline(period_dir / "grid_leaderboard.json")
 
     histories = grid_history_paths(args.grid_dir)
     if histories:
         sliced = period_dir / "grid_equity_curve.csv"
-        stats = slice_and_downsample(histories, sliced, grid_since_ms, args.resolution_minutes)
+        stats = slice_and_downsample(histories, sliced, since_ms, args.resolution_minutes)
         if stats["rows"]:
             run(
                 [
@@ -509,29 +412,7 @@ def archive(symbol, args, now):
             sliced.unlink(missing_ok=True)
             log("  curve: no grid samples inside this period")
 
-    write_readme(
-        period_dir,
-        symbol,
-        {
-            "archived_at": now.strftime("%Y-%m-%d"),
-            "retention_note": "a retention-limited window of CASHCAT tape",
-            "tape_span": {
-                "oldest_ms": oldest_ms,
-                "newest_ms": newest_ms,
-                "days": days,
-                "shards": shards,
-            },
-            "grid_since_ms": grid_since_ms or oldest_ms,
-            "first_archive": previous is None,
-            "git_revision": os.environ.get("MM_GIT_REVISION", "unknown"),
-            "replay_lines": (
-                replay_headline(period_dir / "replay_leaderboard.json")
-                if (period_dir / "replay_leaderboard.json").exists()
-                else ["- **the replay failed**; see `replay_FAILED.log`"]
-            ),
-            "grid_lines": grid_lines,
-        },
-    )
+    write_readme(period_dir, symbol, start_ms, until_ms)
     size = sum(f.stat().st_size for f in period_dir.rglob("*") if f.is_file())
     # The rename is what publishes the period: until now nothing outside
     # `.partial` existed, so there was never a half-written archive to commit or
@@ -555,20 +436,35 @@ def archive(symbol, args, now):
         for entry_size, name in biggest:
             log("    %-32s %.0f MB" % (name, entry_size / 1e6))
         log("    do not commit this until it is understood")
-    return True
+    return replayed
+
+
+def retry_failed(symbol, args):
+    """Replay again each period whose replay failed. True when none is left."""
+    known = periods(args.out, symbol)
+    done = True
+    for (_, since_ms), (period_dir, until_ms) in zip(known, known[1:]):
+        if not (period_dir / "replay_FAILED.log").exists():
+            continue
+        start_ms = scoring_start(args.data_dir, symbol, since_ms)
+        if start_ms is None or start_ms >= until_ms:
+            log("  %s: replay missing and its recordings have expired" % period_dir.name)
+            continue
+        log("  %s: replay missing, scoring %s -> %s UTC" % (period_dir.name, utc(start_ms), utc(until_ms)))
+        if args.dry_run or not replay(period_dir, symbol, start_ms, until_ms, args.data_dir):
+            done = False
+            continue
+        write_readme(period_dir, symbol, start_ms, until_ms)
+    return done
 
 
 def uncommitted(out_dir):
-    """How many top-level history entries Git reports uncommitted, or -1.
+    """How many period directories Git reports uncommitted, or -1.
 
-    The container writes but never commits -- that would mean mounting an SSH
-    key into it, a poor trade for the convenience. So it says so instead, on
-    every wake, and `git status` shows the same thing.
+    This script writes but never commits, so every run says what is waiting.
     """
     try:
-        # --no-optional-locks so this works against a read-only .git: the
-        # container mounts it that way deliberately, since it only ever needs to
-        # read. Without the flag git tries to refresh the index and fails.
+        # --no-optional-locks: only reads, so never contend with a git in use.
         result = subprocess.run(
             ["git", "--no-optional-locks", "status", "--porcelain", "--", str(out_dir)],
             capture_output=True, text=True, cwd=str(ROOT), timeout=30,
@@ -588,54 +484,38 @@ def uncommitted(out_dir):
 def cycle(args):
     now = dt.datetime.now(dt.timezone.utc)
     Path(args.out).mkdir(parents=True, exist_ok=True)
-    symbols = qualifying_symbols(args.data_dir, args.min_tape_days)
-    if not symbols:
-        log("no symbol has more than %.0f d of tape yet" % args.min_tape_days)
-        return
-    for symbol in symbols:
-        if instrument_profile(symbol) is None:
-            # Without a config and a grid spec there is no instrument to replay
-            # against, and borrowing another asset's would produce confident
-            # numbers for the wrong one.
-            log("  %s: qualifies on tape length but has no instrument profile; skipping" % symbol)
-            continue
+    complete = True
+    for symbol in symbols():
+        # Oldest first: those recordings expire first.
+        complete &= retry_failed(symbol, args)
         due, why = is_due(args.out, symbol, args.cadence_days, now)
         log("  %s: %s - %s" % (symbol, "DUE" if (due or args.force) else "not due", why))
         if due or args.force:
-            archive(symbol, args, now)
+            complete &= archive(symbol, args, now)
     pending = uncommitted(args.out)
     if pending > 0:
         log("%d history path(s) uncommitted - inspect `git status` before committing" % pending)
     elif pending == 0:
         log("all periods committed")
+    return complete
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--data-dir", type=Path, default=SCRIPTS / "HL_data")
+    parser.add_argument("--data-dir", type=Path, default=HUB)
     parser.add_argument(
         "--grid-dir", type=Path, default=ROOT / "rust_live" / "reports" / "grid_live"
     )
     parser.add_argument("--out", type=Path, default=ROOT / "docs" / "history")
     parser.add_argument(
         "--cadence-days", type=float, default=21.0,
-        help="slack for a failed attempt is retention minus cadence",
-    )
-    parser.add_argument(
-        "--min-tape-days", type=float, default=DEFAULT_MIN_TAPE_DAYS,
-        help="a symbol qualifies above this; separates the long-retention collector from the 3-day ones",
+        help="days between archives; the recordings are kept 90",
     )
     parser.add_argument(
         "--resolution-minutes", type=float, default=15.0,
         help="equity curve thinning; 60 s full resolution is ~95 MB/month",
-    )
-    parser.add_argument(
-        "--train-fraction",
-        type=float,
-        default=0.05,
-        help="prefix used only to fit and size; the rest is scored",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="report what would happen, write nothing"
@@ -647,8 +527,7 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     log("archiver: cadence %.0f d, out %s" % (args.cadence_days, args.out))
-    cycle(args)
-    return 0
+    return 0 if cycle(args) else 1
 
 
 if __name__ == "__main__":

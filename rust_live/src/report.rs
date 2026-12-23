@@ -308,7 +308,8 @@ pub enum LogBackpressure {
 
 pub struct JsonlEventLogger {
     path: PathBuf,
-    sender: SyncSender<WriterMessage>,
+    /// `None` when logging is off; see [`Self::disabled`].
+    sender: Option<SyncSender<WriterMessage>>,
     backpressure: LogBackpressure,
     writer_thread: Option<JoinHandle<()>>,
 }
@@ -390,16 +391,30 @@ impl JsonlEventLogger {
             })?;
         Ok(Self {
             path,
-            sender,
+            sender: Some(sender),
             backpressure,
             writer_thread: Some(writer_thread),
         })
+    }
+
+    /// Records nothing. For a replay whose log nobody reads: serializing every
+    /// book for every variant is most of the cost of the run.
+    pub const fn disabled() -> Self {
+        Self {
+            path: PathBuf::new(),
+            sender: None,
+            backpressure: LogBackpressure::BlockWhenFull,
+            writer_thread: None,
+        }
     }
 
     pub fn log<T>(&self, event_type: &str, exchange_ms: Option<u64>, payload: &T) -> Result<()>
     where
         T: Serialize + Clone + Send + 'static,
     {
+        if self.sender.is_none() {
+            return Ok(());
+        }
         self.log_owned(event_type, exchange_ms, payload.clone())
     }
 
@@ -409,6 +424,9 @@ impl JsonlEventLogger {
     where
         T: Serialize + Send + 'static,
     {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
         let event_type = event_type.to_owned();
         let logged_at_ms = crate::types::unix_ms();
         let job: EventWrite = Box::new(move |writer| {
@@ -423,12 +441,10 @@ impl JsonlEventLogger {
             Ok(())
         });
         match self.backpressure {
-            LogBackpressure::BlockWhenFull => self
-                .sender
+            LogBackpressure::BlockWhenFull => sender
                 .send(WriterMessage::Event(job))
                 .map_err(|_| anyhow::anyhow!("event-log writer stopped unexpectedly")),
-            LogBackpressure::RefuseWhenFull => self
-                .sender
+            LogBackpressure::RefuseWhenFull => sender
                 .try_send(WriterMessage::Event(job))
                 .map_err(|error| {
                     anyhow::anyhow!(match error {
@@ -442,8 +458,11 @@ impl JsonlEventLogger {
     }
 
     pub fn flush(&mut self) -> Result<()> {
+        let Some(sender) = &self.sender else {
+            return Ok(());
+        };
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        self.sender
+        sender
             .send(WriterMessage::Flush(reply_tx))
             .map_err(|_| anyhow::anyhow!("event-log writer stopped before flush"))?;
         reply_rx
@@ -459,7 +478,9 @@ impl JsonlEventLogger {
 
 impl Drop for JsonlEventLogger {
     fn drop(&mut self) {
-        let _ = self.sender.send(WriterMessage::Shutdown);
+        if let Some(sender) = &self.sender {
+            let _ = sender.send(WriterMessage::Shutdown);
+        }
         if let Some(handle) = self.writer_thread.take() {
             let _ = handle.join();
         }
