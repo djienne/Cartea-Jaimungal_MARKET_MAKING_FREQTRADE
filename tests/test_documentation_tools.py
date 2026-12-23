@@ -135,8 +135,9 @@ def test_history_discovery_and_downsampling_preserve_run_boundaries(tmp_path):
 
 def test_a_failed_replay_is_retried_until_its_recordings_expire(tmp_path, monkeypatch):
     out, hub = tmp_path / "history", tmp_path / "hub"
-    # The recordings start inside the second period; the first has none left.
-    (hub / "events" / "CASHCAT" / "trades" / "2026-10-01").mkdir(parents=True)
+    # The recordings start late on a day of the second period; the first has none left.
+    for hour in ("2026-10-01/22", "2026-10-02/00"):
+        (hub / "events" / "CASHCAT" / "trades" / hour).mkdir(parents=True)
     for day in ("2026-09-10", "2026-10-01", "2026-10-22"):
         (out / (day + "_CASHCAT")).mkdir(parents=True)
         (out / (day + "_CASHCAT") / "replay_FAILED.log").write_text("no binary")
@@ -155,9 +156,9 @@ def test_a_failed_replay_is_retried_until_its_recordings_expire(tmp_path, monkey
     assert archive_period.main(argv) == 0
     assert len(commands) == 2, "a repaired period is not replayed again"
     day = archive_period.midnight_ms
-    # A day of recordings fits the model before anything is scored.
+    # A whole recorded day fits the model before anything is scored.
     window = "--from %d --scoring-from %d --to %d" % (
-        day("2026-10-01"), day("2026-10-02"), day("2026-10-22"))
+        day("2026-10-02"), day("2026-10-03"), day("2026-10-22"))
     assert all(window in command for command in commands)
 
 

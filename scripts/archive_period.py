@@ -72,13 +72,16 @@ def midnight_ms(day):
 
 
 def scoring_start(data_dir, symbol, since_ms):
-    """`since_ms`, moved up so a day of recordings precedes it; None without any.
+    """`since_ms`, moved up so a whole recorded day precedes it; None without any.
 
     That day only fits the model and sizes the orders, as the grid does from
-    live data at startup; it is not scored.
+    live data at startup; it is not scored. A day whose recording starts late
+    does not count: its volume, taken for a full day's, sizes the flow guard's
+    buckets so small that the guard never lets go.
     """
-    days = sorted(p.name for p in (Path(data_dir) / "events" / symbol / "trades").glob("????-??-??"))
-    return max(since_ms, midnight_ms(days[0]) + DAY_MS) if days else None
+    trades = Path(data_dir) / "events" / symbol / "trades"
+    first = next((p.parent.name for p in sorted(trades.glob("????-??-??/00"))), None)
+    return max(since_ms, midnight_ms(first) + DAY_MS) if first else None
 
 
 # --------------------------------------------------------------------------

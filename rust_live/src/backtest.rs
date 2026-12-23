@@ -212,7 +212,7 @@ pub(crate) async fn run(
         let mut rows = Vec::new();
         let mut execution = BTreeMap::new();
         for name in &names {
-            let (row, diagnostics) = score_one(
+            let (row, mut diagnostics) = score_one(
                 base,
                 &instrument,
                 spec.as_ref(),
@@ -230,6 +230,9 @@ pub(crate) async fn run(
                 &request,
             )
             .await?;
+            // The session report has the list; hundreds of pauses, the same for
+            // every variant, would be nearly all of the board.
+            diagnostics.pauses = Vec::new();
             execution.insert(row.name.clone(), diagnostics);
             rows.push(row);
         }

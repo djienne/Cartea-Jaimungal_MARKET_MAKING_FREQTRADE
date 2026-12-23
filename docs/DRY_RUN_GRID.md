@@ -103,10 +103,10 @@ account state and feeds are still required for a strict fidelity comparison.
 `--board` writes interval gains, fees, funding, fills and drawdown; session
 reports retain the final account and an explicit initial-account baseline.
 `replay.execution` records sizes, initialization, latencies, receipt fallbacks,
-rejected touches, pauses and gap closes. WebSocket `feed_health` stays
-unmeasured. The optional comparison report gives the first observable difference
-in a bounded prefix of retained quote/fill traces; absent or rotated-away traces
-are disclosed. A profit difference is not automatically a latency effect.
+rejected touches and gap closes; the list of pauses is in the session reports only.
+WebSocket `feed_health` stays unmeasured. The optional comparison report gives the
+first observable difference in a bounded prefix of retained quote/fill traces;
+absent or rotated-away traces are disclosed. A profit difference is not automatically a latency effect.
 
 The historical execution boundary remains **2026-09-12 20:26:31 UTC**, when
 `causal-v5` reached the grid (later commit `142ae3b`). Replaying earlier data
