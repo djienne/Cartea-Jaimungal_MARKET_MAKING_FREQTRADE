@@ -1,30 +1,33 @@
 # CASHCAT - period archived 2026-12-03
 
-Written by `scripts/archive_period.py` because the collector keeps only
-a retention-limited window of CASHCAT tape and this window would otherwise be deleted. A replay can only score a
-window while its Parquet shards exist, so once this period rolls off the tape
-these files are the only remaining record of it.
+Written by `scripts/archive_period.py` because the recordings behind it expire
+after 90 days: from then on these files are the only record of the period.
 
-## Provenance
-
-- tape scored: **53.9 days** (2026-08-16 21:59 -> 2026-10-09 19:35 UTC), 51146 shards
-- grid curve sliced from: 2026-11-12 00:00 UTC
-- build: `unknown`
-
-The two windows differ on purpose. The replay scores the whole tape on disk, so
-consecutive archives overlap and a skipped cycle still loses nothing; the grid
-curve covers only the period since the last archive. Run boundaries remain explicit
-through `run_started_ms`; archive periods do not overlap.
+- period: 2026-11-12 00:00 -> 2026-12-03 00:00 UTC
 
 ## Replay
 
-The same variants the grid ran, scored offline by the same simulator over the
-window above. Rows are directly comparable to the grid table below, but they are
-not the same measurement: the replay is one continuous pass at an assumed
-latency, while a grid row may be stitched across restarts. See
+The variants the grid runs, scored offline by the same simulator. Rows are not
+the same measurement as the grid table below: the replay starts flat and is one
+continuous pass over this period at an assumed latency, while a grid row is the
+running total of the whole run and may be stitched across restarts. See
 `docs/DRY_RUN_GRID.md` for the fidelity limits.
 
-- **the replay failed**; see `replay_FAILED.log`
+- scored: 2026-11-12 00:00 -> 2026-12-03 00:00 UTC at 150 ms assumed latency
+- prefix: first 4.5% sizes orders and fits recalibrated rows; frozen profiles bypass fitting
+- Frozen-profile results before their original fitting/selection dates are in-sample; overlapping archives are not independent holdouts.
+
+Exit values are hypothetical closes. Invalid rows retain stopped marks, not executed liquidation proceeds.
+
+| variant | net P&L | fills | inventory |
+| --- | ---: | ---: | ---: |
+| contender_flat550 | -2.14 | 46 | 0 |
+| contender_flat300 | -2.53 | 46 | 0 |
+| sweep1_unguarded | -2.93 | 181 | 644 |
+| ... | | | |
+| slow15s | -138.98 | 4791 | -7860 |
+| slow5s | -160.73 | 4435 | -4573 |
+| wide40 | -127.32 | 216 | -7047 |
 
 ## Dry-run grid
 
@@ -47,8 +50,8 @@ Exit values are hypothetical closes. Invalid rows retain stopped marks, not exec
 
 | file | what it is |
 | --- | --- |
-| `replay_leaderboard.json` | every grid variant, replayed over the tape above |
-| `replay-<variant>.json` | that variant's full session report |
+| `replay_leaderboard.json` | every grid variant, replayed over the period |
+| `replay-<variant>.json` | that variant's full session report, with the program build |
 | `grid_leaderboard.json` | the grid's ranking at the moment of archiving |
 | `grid_equity_curve.csv.zst` | the period's P&L curve, thinned and compressed |
 | `grid_pnl_curve.png` | that curve, rendered |

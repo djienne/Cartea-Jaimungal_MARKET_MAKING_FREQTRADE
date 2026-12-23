@@ -1,0 +1,1831 @@
+{
+  "schema_version": 2,
+  "build": {
+    "profile": "release",
+    "opt_level": "3",
+    "target": "x86_64-unknown-linux-gnu",
+    "target_features": "fxsr,sse,sse2",
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "revision": "4ea1de4"
+  },
+  "session_id": "CASHCAT-1798032368943",
+  "started_at_ms": 1798032368943,
+  "finished_at_ms": 1798032454662,
+  "mode": "replay",
+  "config_fingerprint": "e3bfb0b4cb03972cf93d703f609dd298cf3e91bf0554d92e0a9bf38e4ec0d89c;parameters={\"lambda_plus\":0.09831838511981462,\"lambda_minus\":0.061451431468228554,\"kappa_plus\":38053.44146811724,\"kappa_minus\":33478.66205940748,\"epsilon_plus\":7.747868813639576e-6,\"epsilon_minus\":0.000010076934590630146,\"price_drift_per_second\":-2.3311747006601456e-8,\"sigma2_per_second\":2.4573677854882923e-10}",
+  "instrument": {
+    "symbol": "CASHCAT",
+    "dex": "",
+    "asset_id": 231,
+    "sz_decimals": 0,
+    "max_price_decimals": 6,
+    "max_significant_figures": 5,
+    "max_leverage": 3.0,
+    "minimum_notional": 10.0,
+    "margin_table_id": 3,
+    "only_isolated": false,
+    "margin_mode": "",
+    "is_delisted": false,
+    "metadata_fingerprint": "7f4150ab65e984c69d2fb8d106da873ba117b501455d979ca3405c84b56743b2"
+  },
+  "calibration": {
+    "schema_version": 5,
+    "symbol": "CASHCAT",
+    "revision": 1798032423694,
+    "generated_at_ms": 1798032423694,
+    "generated_at": "2026-12-23T13:27:03Z",
+    "status": "ok",
+    "lambda_source": "mo_survival_fit",
+    "estimator_semantics": "direct_window_v2",
+    "parameters": {
+      "lambda_plus": 0.09831838511981462,
+      "lambda_minus": 0.061451431468228554,
+      "kappa_plus": 38053.44146811724,
+      "kappa_minus": 33478.66205940748,
+      "epsilon_plus": 7.747868813639576e-6,
+      "epsilon_minus": 0.000010076934590630146,
+      "price_drift_per_second": -2.3311747006601456e-8,
+      "sigma2_per_second": 2.4573677854882923e-10
+    },
+    "diagnostics": {
+      "time_source": "exchange",
+      "window_start_ms": 1794355200000.0,
+      "window_end_ms": 1794441600000.0,
+      "observed_seconds": 86289.194,
+      "outage_seconds": 110.777,
+      "outage_count": 1,
+      "mid_updates": 155754,
+      "trade_prints": 28748,
+      "duplicate_trade_ids_dropped": 0,
+      "skipped_without_pre_mid": 0,
+      "plus": {
+        "r_squared": 0.992867783310176,
+        "n_points": 586,
+        "depth_p95": 0.00007700000000000172,
+        "depth_min_fitted": 0.0,
+        "depth_max_fitted": 0.0001320000000000071,
+        "support_depth_lower": null,
+        "support_depth_upper": 0.0001323450000000052,
+        "survival_intercept": 0.9890200754686871,
+        "lambda_raw": 0.09940989830082315,
+        "negative_depths_truncated": 116,
+        "market_orders": 8578,
+        "epsilon_events": 8446
+      },
+      "minus": {
+        "r_squared": 0.9873262053166029,
+        "n_points": 594,
+        "depth_p95": 0.00008449999999999639,
+        "depth_min_fitted": 0.0,
+        "depth_max_fitted": 0.00016400000000000442,
+        "support_depth_lower": null,
+        "support_depth_upper": 0.00016418000000000265,
+        "survival_intercept": 0.7803671069226901,
+        "lambda_raw": 0.07874682431267117,
+        "negative_depths_truncated": 84,
+        "market_orders": 6795,
+        "epsilon_events": 6681
+      },
+      "toxicity_plus": 0.2948330724024846,
+      "toxicity_minus": 0.3373622877544603
+    },
+    "fingerprint": "0900d3f76687f0d71d8e4576d3d31a7f47e21f96cec5f73f134fdc7dd6a240c1"
+  },
+  "replay": {
+    "variant": "flatten550",
+    "time_source": "exchange",
+    "scored_until_ms": 1796256000000,
+    "training_start_ms": 1794355200000.0,
+    "training_end_ms": 1794441600000.0,
+    "scoring_start_ms": 1794441600000.0,
+    "scoring_end_ms": 1796256000000.0,
+    "parameters": {
+      "lambda_plus": 0.09831838511981462,
+      "lambda_minus": 0.061451431468228554,
+      "kappa_plus": 38053.44146811724,
+      "kappa_minus": 33478.66205940748,
+      "epsilon_plus": 7.747868813639576e-6,
+      "epsilon_minus": 0.000010076934590630146,
+      "price_drift_per_second": -2.3311747006601456e-8,
+      "sigma2_per_second": 2.4573677854882923e-10
+    },
+    "vpin_bucket_units": 1672905,
+    "execution": {
+      "revision": "receipt-flow-v1",
+      "scored_until_ms": 1796256000000,
+      "clock": "collector_receive_time; missing values fall back to exchange_time",
+      "receive_time_fallbacks": 0,
+      "rejected_touches": 1996,
+      "inventory_unit": 1329,
+      "initial_state": null,
+      "initial_account": {
+        "cash_usdc": 297.88,
+        "inventory_units": 0,
+        "average_entry_px": 0.0,
+        "realized_pnl_usdc": 0.0,
+        "fees_usdc": 0.0,
+        "funding_usdc": 0.0,
+        "mark_to_market_pnl_usdc": 0.0,
+        "equity_usdc": 297.88,
+        "position_notional_usdc": 0.0,
+        "margin_used_usdc": 0.0,
+        "maintenance_margin_usdc": 0.0,
+        "liquidation_buffer_usdc": 0.0,
+        "consecutive_losses": 0
+      },
+      "initial_fills": 0,
+      "decision_latency_ms": 150,
+      "acknowledgement_latency_ms": 150,
+      "cancel_latency_ms": 150,
+      "tail_latency_multiplier": 2.35,
+      "tail_latency_every": 20,
+      "max_carry_inventory_gap_seconds": 900,
+      "pauses": [
+        {
+          "start_ms": 1794441600000,
+          "end_ms": 1794441600078,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794453080000,
+          "end_ms": 1794453100207,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794454030000,
+          "end_ms": 1794454058186,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794454085000,
+          "end_ms": 1794454120240,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794464955000,
+          "end_ms": 1794464976636,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794468965000,
+          "end_ms": 1794468982682,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794479830000,
+          "end_ms": 1794479851444,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794480200000,
+          "end_ms": 1794480321356,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794491060000,
+          "end_ms": 1794491080633,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794501910000,
+          "end_ms": 1794501928912,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794512165000,
+          "end_ms": 1794512186628,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794520301863,
+          "end_ms": 1794520301863,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794520325000,
+          "end_ms": 1794520326623,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794523025000,
+          "end_ms": 1794523045783,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794533080000,
+          "end_ms": 1794533098308,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794541915000,
+          "end_ms": 1794541933988,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794542780000,
+          "end_ms": 1794542823710,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794542850000,
+          "end_ms": 1794542885724,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794553090000,
+          "end_ms": 1794553108252,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794559255000,
+          "end_ms": 1794559276544,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794560065000,
+          "end_ms": 1794560083853,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794570590000,
+          "end_ms": 1794570609553,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794580940000,
+          "end_ms": 1794580960811,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794590990000,
+          "end_ms": 1794591007998,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794601090000,
+          "end_ms": 1794601108410,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794611560000,
+          "end_ms": 1794611571409,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794611925000,
+          "end_ms": 1794611943452,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794622210000,
+          "end_ms": 1794622230238,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794632950000,
+          "end_ms": 1794632970151,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794643200000,
+          "end_ms": 1794643220889,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794645290000,
+          "end_ms": 1794645441793,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794652665000,
+          "end_ms": 1794652685323,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794663475000,
+          "end_ms": 1794663493718,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794666287153,
+          "end_ms": 1794666338174,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794674135000,
+          "end_ms": 1794674154963,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794684355000,
+          "end_ms": 1794684373226,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794689699493,
+          "end_ms": 1794689701501,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794695205000,
+          "end_ms": 1794695222301,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794706190000,
+          "end_ms": 1794706211682,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794716670000,
+          "end_ms": 1794716690431,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794726860000,
+          "end_ms": 1794726878533,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794732775000,
+          "end_ms": 1794732793881,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794742835000,
+          "end_ms": 1794742852920,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794753320000,
+          "end_ms": 1794753340327,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794763450000,
+          "end_ms": 1794763468892,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794773580000,
+          "end_ms": 1794773599480,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794784300000,
+          "end_ms": 1794784321830,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794795215000,
+          "end_ms": 1794795233007,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794798955000,
+          "end_ms": 1794798976402,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794799005000,
+          "end_ms": 1794799043754,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794799960000,
+          "end_ms": 1794799981424,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794800010000,
+          "end_ms": 1794800048780,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794810900000,
+          "end_ms": 1794810921355,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794815850000,
+          "end_ms": 1794815891138,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794826210000,
+          "end_ms": 1794826230155,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794827900000,
+          "end_ms": 1794827901906,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794827919311,
+          "end_ms": 1794827919389,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794837135000,
+          "end_ms": 1794837153153,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794847265000,
+          "end_ms": 1794847285156,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794858070000,
+          "end_ms": 1794858091608,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794868290000,
+          "end_ms": 1794868309724,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794878535000,
+          "end_ms": 1794878555092,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794884010000,
+          "end_ms": 1794884037509,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794891220000,
+          "end_ms": 1794891225451,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794893170000,
+          "end_ms": 1794893189665,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794903320000,
+          "end_ms": 1794903337016,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794914110000,
+          "end_ms": 1794914131143,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794918765000,
+          "end_ms": 1794918774952,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794924405000,
+          "end_ms": 1794924424327,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794935195000,
+          "end_ms": 1794935212409,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794945630000,
+          "end_ms": 1794945650514,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794956255000,
+          "end_ms": 1794956275503,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794966290000,
+          "end_ms": 1794966309876,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794977275000,
+          "end_ms": 1794977293894,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794987415000,
+          "end_ms": 1794987436484,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1794998385000,
+          "end_ms": 1794998403911,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795001665000,
+          "end_ms": 1795001685481,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795012605000,
+          "end_ms": 1795012622182,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795023015000,
+          "end_ms": 1795023035662,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795033280000,
+          "end_ms": 1795033298402,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795041935000,
+          "end_ms": 1795042003894,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795052145000,
+          "end_ms": 1795052164814,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795060375000,
+          "end_ms": 1795060396920,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795060430000,
+          "end_ms": 1795060464309,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795067835000,
+          "end_ms": 1795067854613,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795067885000,
+          "end_ms": 1795067921705,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795069255000,
+          "end_ms": 1795069276083,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795070185000,
+          "end_ms": 1795070225953,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795080470000,
+          "end_ms": 1795080487256,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795090595000,
+          "end_ms": 1795090616578,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795101445000,
+          "end_ms": 1795101463812,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795112430000,
+          "end_ms": 1795112448960,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795123095000,
+          "end_ms": 1795123115288,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795133275000,
+          "end_ms": 1795133296952,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795140695000,
+          "end_ms": 1795140717266,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795142960000,
+          "end_ms": 1795142983252,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795153145000,
+          "end_ms": 1795153163348,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795163200000,
+          "end_ms": 1795163221248,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795173560000,
+          "end_ms": 1795173578785,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795183705000,
+          "end_ms": 1795183726796,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795194265000,
+          "end_ms": 1795194286589,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795205290000,
+          "end_ms": 1795205308224,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795215085000,
+          "end_ms": 1795215126659,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795215660000,
+          "end_ms": 1795215679407,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795225875000,
+          "end_ms": 1795225893213,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795229540000,
+          "end_ms": 1795229563844,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795229595000,
+          "end_ms": 1795229631114,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795239865000,
+          "end_ms": 1795239883080,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795250575000,
+          "end_ms": 1795250595007,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795253480000,
+          "end_ms": 1795253642375,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795264530000,
+          "end_ms": 1795264549174,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795275520000,
+          "end_ms": 1795275540028,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795286185000,
+          "end_ms": 1795286204050,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795297005000,
+          "end_ms": 1795297022646,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795305075000,
+          "end_ms": 1795357472568,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795399562431,
+          "end_ms": 1795399562431,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795409585000,
+          "end_ms": 1795409589282,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795419865000,
+          "end_ms": 1795419885335,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795430435000,
+          "end_ms": 1795430456919,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795441455000,
+          "end_ms": 1795441474531,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795442182670,
+          "end_ms": 1795442560329,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795442575000,
+          "end_ms": 1795442883900,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795442895000,
+          "end_ms": 1795443131746,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795453445000,
+          "end_ms": 1795453466742,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795453960000,
+          "end_ms": 1795454022829,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795464170000,
+          "end_ms": 1795464187116,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795475010000,
+          "end_ms": 1795475029063,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795479825000,
+          "end_ms": 1795480676821,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795490900000,
+          "end_ms": 1795490921849,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795501350000,
+          "end_ms": 1795501369074,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795511440000,
+          "end_ms": 1795511459412,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795518335000,
+          "end_ms": 1795518354849,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795518775000,
+          "end_ms": 1795518793662,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795518855000,
+          "end_ms": 1795518873825,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795521920000,
+          "end_ms": 1795521940581,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795532735000,
+          "end_ms": 1795532753489,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795543160000,
+          "end_ms": 1795543178309,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795553595000,
+          "end_ms": 1795553613790,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795563630000,
+          "end_ms": 1795563652215,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795574055000,
+          "end_ms": 1795574076530,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795584600000,
+          "end_ms": 1795584617376,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795589295000,
+          "end_ms": 1795589316643,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795589465000,
+          "end_ms": 1795589465500,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795594685000,
+          "end_ms": 1795594703391,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795600960000,
+          "end_ms": 1795600978830,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795607620000,
+          "end_ms": 1795616455948,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795626735000,
+          "end_ms": 1795626755743,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795636970000,
+          "end_ms": 1795636991515,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795647275000,
+          "end_ms": 1795647295803,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795658050000,
+          "end_ms": 1795658071512,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795668665000,
+          "end_ms": 1795668683949,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795679375000,
+          "end_ms": 1795679392603,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795689420000,
+          "end_ms": 1795689440260,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795700050000,
+          "end_ms": 1795700067254,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795710875000,
+          "end_ms": 1795710896146,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795720935000,
+          "end_ms": 1795720954040,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795731780000,
+          "end_ms": 1795731801655,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795742175000,
+          "end_ms": 1795742193959,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795753145000,
+          "end_ms": 1795753164802,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795764015000,
+          "end_ms": 1795764036905,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795774520000,
+          "end_ms": 1795774540380,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795785275000,
+          "end_ms": 1795785293323,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795795360000,
+          "end_ms": 1795795378182,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795805970000,
+          "end_ms": 1795805991592,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795816235000,
+          "end_ms": 1795816255475,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795826775000,
+          "end_ms": 1795826792263,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795837085000,
+          "end_ms": 1795837105884,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795847530000,
+          "end_ms": 1795847549995,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795853400000,
+          "end_ms": 1795853502101,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795864190000,
+          "end_ms": 1795864208926,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795867350000,
+          "end_ms": 1795867803934,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795900270505,
+          "end_ms": 1795900270505,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795910770000,
+          "end_ms": 1795910773450,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795921150000,
+          "end_ms": 1795921170192,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795931720000,
+          "end_ms": 1795931741101,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795941890000,
+          "end_ms": 1795941911932,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795952440000,
+          "end_ms": 1795952460522,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795958155000,
+          "end_ms": 1795965965662,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795969870000,
+          "end_ms": 1795969875724,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1795989325000,
+          "end_ms": 1795989325476,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796007948508,
+          "end_ms": 1796007948508,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796018435000,
+          "end_ms": 1796018442329,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796028665000,
+          "end_ms": 1796028686782,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796039360000,
+          "end_ms": 1796039378038,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796041835000,
+          "end_ms": 1796042236463,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796075540000,
+          "end_ms": 1796075667857,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796128690000,
+          "end_ms": 1796128696878,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796139520000,
+          "end_ms": 1796139540463,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796149775000,
+          "end_ms": 1796149794774,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796160390000,
+          "end_ms": 1796160412018,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796166865000,
+          "end_ms": 1796166994909,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796167350000,
+          "end_ms": 1796167456835,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796200498725,
+          "end_ms": 1796200498725,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796220605000,
+          "end_ms": 1796220610609,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796231205000,
+          "end_ms": 1796231225042,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796241915000,
+          "end_ms": 1796241934624,
+          "open_at_end": false
+        },
+        {
+          "start_ms": 1796244365000,
+          "end_ms": 1796244865691,
+          "open_at_end": false
+        }
+      ],
+      "gap_closes": 0,
+      "gap_close_pnl_usdc": 0.0
+    }
+  },
+  "model": {
+    "revision": 1,
+    "inventory_unit": 1329,
+    "q_min": -6,
+    "q_max": 6,
+    "horizon_seconds": 150.0,
+    "n_steps": 76800,
+    "dt": 0.001953125,
+    "phi_effective": 0.00005593527752367059,
+    "alpha_effective": 1.3979737078684004e-6,
+    "kappa_average": 35766.051763762356,
+    "max_newton_iterations_used": 9,
+    "max_final_residual": 9.997028364338652e-11
+  },
+  "account": {
+    "cash_usdc": 287.5050554860372,
+    "inventory_units": 0,
+    "average_entry_px": 0.0,
+    "realized_pnl_usdc": -10.374947429900134,
+    "fees_usdc": 2.547255429899998,
+    "funding_usdc": 2.91593702765278e-6,
+    "mark_to_market_pnl_usdc": -10.374944513962816,
+    "equity_usdc": 287.5050554860372,
+    "position_notional_usdc": 0.0,
+    "margin_used_usdc": 0.0,
+    "maintenance_margin_usdc": 0.0,
+    "liquidation_buffer_usdc": 287.5050554860372,
+    "consecutive_losses": 7
+  },
+  "execution": {
+    "last_exit": {
+      "arrival_ms": 1796237752228,
+      "snapshot_ms": 1796237752279,
+      "requested_units": 1329,
+      "available_units": 65753,
+      "filled_units": 1329,
+      "limit_px": 60336
+    },
+    "scientifically_valid": true,
+    "invalid_reason": null,
+    "virtual_orders_created": 1464627,
+    "virtual_orders_canceled": 1464563,
+    "fills": 100,
+    "partial_fills": 36,
+    "queue_ahead_consumed_units": 47825.0,
+    "queue_cancel_units": 0.0,
+    "unknown_queue_activations": 1017358,
+    "max_working_orders": 10,
+    "liquidation_breach_events": 0,
+    "post_only_rejects": 0,
+    "flatten_events": 70,
+    "flatten_units": 87615,
+    "flatten_cost_usdc": 5.947719582650034,
+    "markout_usdc": {
+      "100": 8.754102999999963,
+      "1000": -3.0348180000000777,
+      "5000": -4.90923300000001,
+      "30000": -6.887497000000044
+    },
+    "markout_samples": {
+      "100": 100,
+      "1000": 100,
+      "5000": 100,
+      "30000": 100
+    },
+    "fills_by_depth_bps": {
+      "ask:1.6": 1,
+      "ask:1.7": 1,
+      "ask:12.3": 1,
+      "ask:12.7": 1,
+      "ask:13.1": 1,
+      "ask:15.1": 1,
+      "ask:15.2": 1,
+      "ask:15.5": 1,
+      "ask:17.4": 5,
+      "ask:18.3": 2,
+      "ask:22.9": 2,
+      "ask:23.3": 1,
+      "ask:24.8": 2,
+      "ask:25.6": 1,
+      "ask:26.0": 3,
+      "ask:26.5": 1,
+      "ask:26.8": 1,
+      "ask:27.0": 2,
+      "ask:27.2": 1,
+      "ask:29.4": 1,
+      "ask:3.8": 2,
+      "ask:31.1": 1,
+      "ask:33.4": 2,
+      "ask:37.0": 1,
+      "ask:37.5": 1,
+      "ask:39.9": 1,
+      "ask:4.2": 4,
+      "ask:4.6": 4,
+      "ask:5.4": 1,
+      "ask:5.9": 1,
+      "ask:57.7": 1,
+      "ask:8.9": 1,
+      "ask:9.4": 1,
+      "bid:11.0": 4,
+      "bid:11.3": 2,
+      "bid:12.8": 2,
+      "bid:18.1": 4,
+      "bid:2.2": 1,
+      "bid:23.9": 2,
+      "bid:24.4": 1,
+      "bid:24.6": 1,
+      "bid:25.1": 1,
+      "bid:26.1": 1,
+      "bid:26.3": 1,
+      "bid:26.6": 2,
+      "bid:27.7": 1,
+      "bid:28.1": 1,
+      "bid:28.2": 1,
+      "bid:29.7": 1,
+      "bid:30.1": 1,
+      "bid:30.4": 1,
+      "bid:30.7": 1,
+      "bid:32.0": 1,
+      "bid:32.2": 1,
+      "bid:32.9": 1,
+      "bid:33.1": 1,
+      "bid:34.0": 1,
+      "bid:34.3": 1,
+      "bid:35.0": 1,
+      "bid:4.2": 2,
+      "bid:4.4": 5,
+      "bid:41.0": 1,
+      "bid:49.8": 1,
+      "bid:51.3": 1,
+      "bid:6.6": 1,
+      "bid:7.3": 1,
+      "bid:8.3": 1
+    }
+  },
+  "metrics": {
+    "market_messages": 9387455,
+    "bbo_updates": 5835949,
+    "trade_prints": 350951,
+    "historical_trade_prints_ignored": 0,
+    "book_updates": 3200555,
+    "invalid_messages": 0,
+    "dropped_causal_events": 0,
+    "reconnects": 0,
+    "application_pings_sent": 0,
+    "application_pongs_received": 0,
+    "protocol_pings_received": 0,
+    "ws_idle_timeouts": 0,
+    "feed_gaps": 0,
+    "feed_downtime_ms": 0,
+    "feed_longest_gap_ms": 0,
+    "feed_disconnected_since_ms": 0,
+    "quote_decisions": 9386939,
+    "quote_publications": 9386939,
+    "fills": 100,
+    "risk_refusals": 1305,
+    "calibration_runs": 0,
+    "calibration_failures": 0,
+    "inventory_units": 0
+  },
+  "latency": {
+    "schema_version": 3,
+    "symbol": "CASHCAT",
+    "session_started_at_ms": 1798032368943,
+    "generated_at_ms": 1798032454662,
+    "window_seconds": 60,
+    "short_window_seconds": 10,
+    "hot_sample_every": 16,
+    "dropped_samples": 0,
+    "observer_errors": 0,
+    "gate": {
+      "enabled": true,
+      "enforced": false,
+      "trading_allowed": true,
+      "reason": "not_enforced_in_mode",
+      "max_acceptable_p95_ms": 150.0,
+      "minimum_samples": 20,
+      "minimum_network_samples": 10,
+      "blocking_kind": null,
+      "observed_p95_ms": null,
+      "healthy_windows": 0,
+      "required_healthy_windows": 3
+    },
+    "distributions": {
+      "account_ws_ping_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "ack_to_fill": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "action_preparation": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "backend_reconcile": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "calibration_refresh": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "cancel_to_ack": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "close_send_to_fill": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_backend_done": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_backend_start": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_socket_write": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "execution_queue_wait": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "fill_to_close_send": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "fill_to_flat": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "hot_decision": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "info_request_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "market_data_to_backend_start": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "market_event_dispatch": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "public_ws_ping_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "signing": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "socket_write": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "submit_to_ack": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      }
+    },
+    "short_distributions": {
+      "account_ws_ping_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "ack_to_fill": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "action_preparation": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "backend_reconcile": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "calibration_refresh": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "cancel_to_ack": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "close_send_to_fill": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_backend_done": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_backend_start": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "decision_to_socket_write": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "execution_queue_wait": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "fill_to_close_send": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "fill_to_flat": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "hot_decision": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "info_request_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "market_data_to_backend_start": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "market_event_dispatch": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "public_ws_ping_rtt": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "signing": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "socket_write": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      },
+      "submit_to_ack": {
+        "total_samples": 0,
+        "window_samples": 0,
+        "last_ns": null,
+        "min_ns": null,
+        "p50_ns": null,
+        "p95_ns": null,
+        "p99_ns": null,
+        "p999_ns": null,
+        "max_ns": null,
+        "sample_age_ms": null
+      }
+    },
+    "session_summary": {}
+  },
+  "scientifically_valid": true,
+  "invalid_reasons": [],
+  "event_log_path": "",
+  "market_event_ring_high_water": 0
+}
