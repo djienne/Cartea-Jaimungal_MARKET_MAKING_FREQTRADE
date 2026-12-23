@@ -275,6 +275,11 @@ prints `[RECONFIGURED]` naming the rows that span more than one configuration.
 Both checkpoint generations are checked for compatibility and valid accounting;
 if neither can be resumed, startup fails before calibration or feed access.
 Missing or incompatible checkpoints never create a fresh run.
+The grid fits κ/λ/ε once per process and holds that fit until it stops. A resume
+in a market too quiet to refit (fewer than 50 trades a side in two hours, or no
+trade for two minutes) keeps the last fit and logs `cannot refit now`; a missing
+tape still fails, and `--initialize` and live still need a fresh fit. Before
+2026-12-23 such a restart crash-looped until trading picked up.
 For an explicit reset, stop the paper service and prepare an empty output
 directory. Run `dry-run-grid --initialize --grid <spec> --out-dir <empty-dir>`
 with the paper configuration: it prepares all accounts using the existing sizing

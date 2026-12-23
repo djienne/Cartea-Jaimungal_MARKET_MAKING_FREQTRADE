@@ -2139,7 +2139,15 @@ async fn run_dry_run_grid(
         .as_ref()
         .map_or(launched_at_ms, |state| state.started_at_ms);
 
-    let (grid_data, snapshot, _, _) = calibrate_model(config, &instrument, true)?;
+    let (grid_data, snapshot) = match calibrate_model(config, &instrument, true) {
+        Ok((data, snapshot, _, _)) => (data, snapshot),
+        Err(error) if !initialize => {
+            let snapshot =
+                last_run_fit(error, &config.storage.calibration_path, &instrument.symbol)?;
+            (load_model_data(config, &instrument, false)?, snapshot)
+        }
+        Err(error) => return Err(error),
+    };
 
     // The checkpoint is read before the variants are built, because it decides
     // one of their construction parameters: a resumed run keeps its ORIGINAL
@@ -2973,6 +2981,20 @@ fn load_model_data(
         }
     }
     Ok(data)
+}
+
+/// The grid fits once per process and holds that fit for days, so a resumed run
+/// whose market is too quiet to refit continues on its last fit, whatever its
+/// age, exactly as it would have without the restart. Only for a resumed paper
+/// grid: `--initialize` and live still require a fresh fit.
+fn last_run_fit(error: anyhow::Error, path: &Path, symbol: &str) -> Result<CalibrationSnapshot> {
+    match CalibrationSnapshot::load(path) {
+        Ok(snapshot) if snapshot.is_quotable() && snapshot.symbol == symbol => {
+            warn!(%error, fitted_at = %snapshot.generated_at, "cannot refit now; the resumed grid keeps its last calibration");
+            Ok(snapshot)
+        }
+        _ => Err(error),
+    }
 }
 
 fn calibrate_model(
@@ -4478,6 +4500,81 @@ mod tests {
 #[cfg(test)]
 mod grid_health_tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_market_resume_keeps_the_last_fit_only_when_it_is_usable() {
+        use mm_live::parquet_io::{MidRecord, ShardStats, TimeSource, TradeRecord};
+        let mut data = MarketDataSet {
+            symbol: "SYN".to_owned(),
+            time_source: TimeSource::Exchange,
+            mids: Vec::new(),
+            trades: Vec::new(),
+            books: Vec::new(),
+            window_start_ms: 0.0,
+            window_end_ms: 999_000.0,
+            duplicate_trade_ids_dropped: 0,
+            price_shards: ShardStats::default(),
+            trade_shards: ShardStats::default(),
+            orderbook_shards: ShardStats::default(),
+        };
+        for index in 0..1_000 {
+            let ts_ms = f64::from(index) * 1_000.0;
+            let mid = 100.0 + (f64::from(index) / 100.0).sin() * 0.01;
+            data.mids.push(MidRecord {
+                received_ms: None,
+                bid_size: 0.0,
+                ask_size: 0.0,
+                ts_ms,
+                bid: mid - 0.01,
+                ask: mid + 0.01,
+                mid,
+            });
+            let (side, sign) = if index % 2 == 0 {
+                ("buy", 1.0)
+            } else {
+                ("sell", -1.0)
+            };
+            data.trades.push(TradeRecord {
+                received_ms: None,
+                ts_ms: ts_ms + 100.0,
+                side: side.to_owned(),
+                price: mid + sign * 0.001 * f64::from(1 + index % 20),
+                size: 1.0,
+                trade_id: Some(index.to_string()),
+            });
+        }
+        let calibrator = Calibrator::new(
+            "SYN",
+            mm_live::config::CalibrationConfig {
+                min_kappa_r2: -1.0,
+                max_toxicity: 100.0,
+                ..Default::default()
+            },
+        );
+        let fit = calibrator.calibrate(&data).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("calibration.json");
+        let quiet = || anyhow::anyhow!("market too quiet");
+        let refused = |symbol: &str| {
+            last_run_fit(quiet(), &path, symbol)
+                .unwrap_err()
+                .to_string()
+                == "market too quiet"
+        };
+
+        assert!(refused("SYN"), "no saved fit");
+        fit.write_atomic(&path).unwrap();
+        assert_eq!(
+            last_run_fit(quiet(), &path, "SYN").unwrap().fingerprint,
+            fit.fingerprint
+        );
+        assert!(refused("OTHER"), "another market's fit");
+        data.trades.truncate(20);
+        let thin = calibrator.calibrate(&data).unwrap();
+        assert!(!thin.is_quotable());
+        thin.write_atomic(&path).unwrap();
+        assert!(refused("SYN"), "a fit that never passed its own checks");
+    }
 
     #[test]
     fn initialization_refuses_any_existing_history() {
