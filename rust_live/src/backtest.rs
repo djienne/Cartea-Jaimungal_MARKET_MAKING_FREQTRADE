@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use mm_live::calibration::{CalibrationSnapshot, Calibrator};
 use mm_live::config::{AppConfig, FeedHealth};
 use mm_live::execution::{AccountStateProvider, DryRunBackend, ExecutionBackend, MarketDataSource};
-use mm_live::flow_guard::{FlowGuard, MidWindow, VpinTracker};
+use mm_live::flow_guard::{FlowGuard, MidWindow, RollingVpin};
 use mm_live::hjb::solve_asymmetric;
 use mm_live::latency::LatencySnapshot;
 use mm_live::metrics::Metrics;
@@ -27,7 +27,7 @@ use tracing::{info, warn};
 
 use crate::grid;
 use crate::paper::{step_paper_variant, PaperVariant};
-use crate::{event_ms, vpin_bucket_units, write_report};
+use crate::{event_ms, seeded_vpin, write_report};
 
 /// Everything the `replay` subcommand was asked for, after argument parsing.
 pub(crate) struct Request<'a> {
@@ -190,8 +190,7 @@ pub(crate) async fn run(
     };
 
     // Not overridable either, so it is one number for the whole run.
-    let bucket_units =
-        vpin_bucket_units(&training, &instrument, base.flow_guard.vpin_buckets_per_day);
+    let vpin = seeded_vpin(&base.flow_guard, &training.trades, &instrument)?;
 
     let rungs: Vec<Option<u64>> = if request.latencies.is_empty() {
         vec![None]
@@ -222,7 +221,7 @@ pub(crate) async fn run(
                 &training,
                 &scoring,
                 source.clone(),
-                bucket_units,
+                vpin.clone(),
                 &report_stem,
                 started_at_ms,
                 units.get(name.as_deref().unwrap_or("base")).copied(),
@@ -394,7 +393,7 @@ async fn score_one(
     training: &MarketDataSet,
     scoring: &MarketDataSet,
     source: ParquetReplaySource,
-    bucket_units: i64,
+    vpin: RollingVpin,
     report_stem: &Path,
     started_at_ms: u64,
     inventory_override: Option<i64>,
@@ -466,7 +465,7 @@ async fn score_one(
         scoring_start_ms: scoring.window_start_ms,
         scoring_end_ms: scoring.window_end_ms,
         parameters,
-        vpin_bucket_units: bucket_units,
+        vpin_bucket_units: vpin.bucket_volume_units(),
         execution: ReplayDiagnostics::default(),
     };
     let slug = run_slug(variant_name, latency);
@@ -568,7 +567,7 @@ async fn score_one(
         &mut variant,
         source,
         &metrics,
-        replay.vpin_bucket_units,
+        vpin,
         (scoring.window_start_ms as u64, scoring.window_end_ms as u64),
         &mut replay.execution,
     )
@@ -636,13 +635,13 @@ pub(crate) async fn run_event_source<S: MarketDataSource>(
     variant: &mut PaperVariant,
     source: S,
     metrics: &Arc<Metrics>,
-    bucket: i64,
+    vpin: RollingVpin,
 ) -> Result<(u64, Option<Bbo>)> {
     run_timed_event_source(
         variant,
         source,
         metrics,
-        bucket,
+        vpin,
         (0, u64::MAX),
         &mut ReplayDiagnostics {
             max_carry_inventory_gap_seconds: 900,
@@ -656,18 +655,14 @@ async fn run_timed_event_source<S: MarketDataSource>(
     variant: &mut PaperVariant,
     mut source: S,
     metrics: &Arc<Metrics>,
-    vpin_bucket: i64,
+    mut vpin: RollingVpin,
     window: (u64, u64),
     diagnostics: &mut ReplayDiagnostics,
 ) -> Result<(u64, Option<Bbo>)> {
     let mut decision_ms = 0;
     let mut scored_until = window.0;
     let mut market = grid::PaperMarketState::default();
-    let mut vpin = VpinTracker::new(
-        vpin_bucket,
-        variant.config.flow_guard.vpin_window_buckets as usize,
-    );
-    let mut vpin_value = None;
+    let mut vpin_value = vpin.value();
     let interval = variant.config.runtime.stats_interval_ms.max(1_000);
     let mut next_tick = window.0;
     if variant.failure.is_some() || !variant.backend.scientifically_valid() {
@@ -1178,7 +1173,7 @@ mod tests {
                 &mut variant,
                 ParquetReplaySource::new(&data, &cashcat()).unwrap(),
                 &Arc::new(Metrics::default()),
-                1,
+                RollingVpin::new(50, 30),
                 (1_000, 60_000),
                 &mut diagnostics,
             )
@@ -1339,7 +1334,7 @@ mod tests {
                 &mut replay,
                 ParquetReplaySource::new(&data, &cashcat()).unwrap(),
                 &metrics,
-                1,
+                RollingVpin::new(50, 30),
                 (1_000, 60_000),
                 &mut diagnostics,
             )
@@ -1705,7 +1700,7 @@ mod tests {
             &mut variant,
             ParquetReplaySource::new(&data, &cashcat()).unwrap(),
             &metrics,
-            1,
+            RollingVpin::new(50, 30),
         )
         .await
         .unwrap();

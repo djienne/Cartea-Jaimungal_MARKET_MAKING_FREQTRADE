@@ -1,6 +1,6 @@
 use crate::execution::MarketDataSource;
 use crate::instrument::InstrumentSpec;
-use crate::parquet_io::MarketDataSet;
+use crate::parquet_io::{MarketDataSet, TradeRecord};
 use crate::types::{AggressorSide, Bbo, BookLevel, BookSnapshot, MarketEvent, TradePrint};
 use anyhow::Result;
 use async_trait::async_trait;
@@ -29,6 +29,25 @@ fn book_levels(
             })
         })
         .collect()
+}
+
+pub fn trade_print(trade: &TradeRecord, instrument: &InstrumentSpec) -> Result<TradePrint> {
+    let arrival = trade
+        .received_ms
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .unwrap_or(trade.ts_ms);
+    Ok(TradePrint {
+        aggressor: if trade.side == "buy" {
+            AggressorSide::Buy
+        } else {
+            AggressorSide::Sell
+        },
+        px: instrument.price_to_units(trade.price)?,
+        qty_units: instrument.size_to_units(trade.size)?,
+        exchange_ms: trade.ts_ms.max(0.0) as u64,
+        recv_ns: (arrival.max(0.0) * 1_000_000.0).round() as u64,
+        trade_id: trade.trade_id.as_deref().map_or(0, stable_trade_id),
+    })
 }
 
 /// Cloning shares the ordered events and starts again from the first one.
@@ -77,22 +96,10 @@ impl ParquetReplaySource {
         }
         for trade in &data.trades {
             let arrival = received(trade.received_ms, trade.ts_ms);
-            let trade_id = trade.trade_id.as_deref().map_or(0, stable_trade_id);
             events.push((
                 arrival,
                 0_u8,
-                MarketEvent::Trade(TradePrint {
-                    aggressor: if trade.side == "buy" {
-                        AggressorSide::Buy
-                    } else {
-                        AggressorSide::Sell
-                    },
-                    px: instrument.price_to_units(trade.price)?,
-                    qty_units: instrument.size_to_units(trade.size)?,
-                    exchange_ms: trade.ts_ms.max(0.0) as u64,
-                    recv_ns: (arrival.max(0.0) * 1_000_000.0).round() as u64,
-                    trade_id,
-                }),
+                MarketEvent::Trade(trade_print(trade, instrument)?),
             ));
         }
         for book in &data.books {

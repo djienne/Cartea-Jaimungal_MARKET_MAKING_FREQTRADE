@@ -68,6 +68,14 @@ the aggressor side, so the buy/sell split is exact rather than reconstructed.
   re-enter a live one. A fresh breach re-arms the clock, so a cascade cannot
   expire its own cooldown. On this event VPIN cleared ~16 minutes after the
   trip, about when price stabilised — the two conditions agreed.
+- **Bucket size.** In the paper grid and the replay (since 2026-12-23) a bucket is
+  the last 24 h of volume / `vpin_buckets_per_day`, measured again every hour, and
+  the kept trades are counted again at the new size. Both start from recorded
+  trades, so there is no warm-up and a restart changes nothing. Live still sizes
+  its buckets once, from the 2 h calibration window at startup. The grid did the
+  same before, and on the CASHCAT recordings from October to December that made
+  the guard a matter of luck: depending on the start time it withheld quotes 0%
+  to 91% of the following week.
 - While VPIN is still warming up it reads `None`, which is treated as neither
   safe nor toxic: only the fast breaker is armed. A tripped guard does not
   re-open on the ordinary rule (it has no statistic to clear on). Warm-up lasts

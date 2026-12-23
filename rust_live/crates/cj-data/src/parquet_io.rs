@@ -299,6 +299,20 @@ pub fn load_market_window(
     })
 }
 
+/// The last `minutes` of recorded trades, oldest first.
+pub fn load_recent_trades(
+    data_root: &Path,
+    symbol: &str,
+    config: &CalibrationConfig,
+    minutes: u64,
+) -> Result<Vec<TradeRecord>> {
+    let directory = data_root.join(symbol).join("trades");
+    let (rows, stats) =
+        read_trades(&directory, minutes, config.shard_window_margin_seconds, None)?;
+    validate_shard_failures(&stats, config.max_shard_failure_rate, "trades")?;
+    Ok(normalize_trades(rows, TimeSource::Exchange).0)
+}
+
 fn read_prices(
     directory: &Path,
     window_minutes: u64,
@@ -520,6 +534,9 @@ struct HubTrade<'a> {
     tid: &'a serde_json::value::RawValue,
 }
 
+/// Price, size, side and trade id of one projected row; all empty for a book.
+type HubQuote = (Option<f64>, Option<f64>, Option<&'static str>, Option<String>);
+
 fn hub_number(text: &str) -> Result<f64> {
     let value = text.parse::<f64>()?;
     if !value.is_finite() {
@@ -536,7 +553,7 @@ fn project_hub_batch(batch: RecordBatch, seen: &mut HashSet<String>) -> Result<R
     let exchange = optional_i64(&batch, "exchange_ms")?;
     let ids = optional_strings(&batch, "event_id")?;
     let mut source_rows = Vec::new();
-    let mut quotes: Vec<(Option<f64>, Option<f64>, Option<&str>, Option<String>)> = Vec::new();
+    let mut quotes: Vec<HubQuote> = Vec::new();
     // Book columns in schema order; a column shorter than the batch ends in nulls.
     let mut depth: Vec<Vec<Option<f64>>> = vec![Vec::new(); 4 * MAX_BOOK_LEVELS];
     for (i, text) in payloads.iter().enumerate() {
@@ -1612,7 +1629,7 @@ mod tests {
         let projected = project_hub_batch(book.clone(), &mut seen).unwrap();
         assert_eq!(project_hub_batch(book, &mut seen).unwrap().num_rows(), 0);
         let rows = parse_book_batches(&[projected]).unwrap();
-        assert_eq!(rows[0].bid_levels, vec![(100.01, 123456789.25), (99., 2.)]);
+        assert_eq!(rows[0].bid_levels, vec![(100.01, 123_456_789.25), (99., 2.)]);
         assert_eq!(rows[0].ask_levels.len(), 1);
         assert_eq!(rows[0].exchange_ms, Some(1000));
         assert!((rows[0].local_ms - 1100.).abs() < 1e-9);

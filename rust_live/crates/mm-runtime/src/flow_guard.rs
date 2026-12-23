@@ -106,7 +106,7 @@ impl MidWindow {
 /// shorter than the 90 days that percentile assumes — while the raw statistic
 /// separated the cascade on the frozen tape (peak 0.655 against a 0.367 maximum
 /// elsewhere). An absolute threshold on raw VPIN is the honest instrument here.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct VpinTracker {
     bucket_volume_units: i64,
     window_buckets: usize,
@@ -135,17 +135,20 @@ impl VpinTracker {
     /// Bucket size is derived from observed volume rather than pinned, so the
     /// statistic tracks the instrument as its activity changes.
     pub fn resize_bucket(&mut self, bucket_volume_units: i64) {
-        let next = bucket_volume_units.max(1);
-        if next != self.bucket_volume_units {
-            self.bucket_volume_units = next;
-            // Both partial and completed buckets were measured against the old
-            // denominator. Retaining either would mix scales and make the
-            // reported VPIN dimensionally inconsistent, so warm up again.
-            self.buy_units = 0;
-            self.sell_units = 0;
-            self.imbalances.clear();
-            self.imbalance_sum = 0;
+        if bucket_volume_units.max(1) != self.bucket_volume_units {
+            self.restart(bucket_volume_units);
         }
+    }
+
+    /// Both partial and completed buckets were measured against the old
+    /// denominator. Retaining either would mix scales and make the reported
+    /// VPIN dimensionally inconsistent, so warm up again.
+    fn restart(&mut self, bucket_volume_units: i64) {
+        self.bucket_volume_units = bucket_volume_units.max(1);
+        self.buy_units = 0;
+        self.sell_units = 0;
+        self.imbalances.clear();
+        self.imbalance_sum = 0;
     }
 
     /// Feed one trade print. Returns the current VPIN once a full window of
@@ -158,9 +161,14 @@ impl VpinTracker {
             return self.value();
         }
 
+        self.add(trade);
+        self.value()
+    }
+
+    fn add(&mut self, trade: &TradePrint) {
         let mut remaining = trade.qty_units.max(0);
         if remaining == 0 {
-            return self.value();
+            return;
         }
 
         // First finish the current partial bucket in strict arrival order.
@@ -183,7 +191,6 @@ impl VpinTracker {
             remaining %= self.bucket_volume_units;
         }
         self.add_volume(trade.aggressor, remaining);
-        self.value()
     }
 
     fn remember_trade_id(&mut self, trade_id: u64) -> bool {
@@ -260,6 +267,79 @@ impl VpinTracker {
 
     pub fn buckets_seen(&self) -> usize {
         self.imbalances.len()
+    }
+}
+
+const HOUR_MS: u64 = 3_600_000;
+const DAY_MS: u64 = 24 * HOUR_MS;
+
+/// [`VpinTracker`] whose buckets follow the market: each is the last 24 h of
+/// volume over `buckets_per_day`, measured again every hour.
+///
+/// The kept trades are counted again at the new size, so resizing needs no
+/// warm-up, and feeding the recorded trades first makes a restart invisible.
+/// A fixed size made the guard a matter of luck: depending on when the process
+/// started, it withheld quotes 0% to 91% of the following week.
+///
+/// Paper grid and replay only; live sizes its buckets once, at startup.
+#[derive(Debug, Clone)]
+pub struct RollingVpin {
+    tracker: VpinTracker,
+    trades: std::collections::VecDeque<TradePrint>,
+    buckets_per_day: f64,
+    sized_ms: u64,
+}
+
+impl RollingVpin {
+    pub fn new(buckets_per_day: u32, window_buckets: usize) -> Self {
+        Self {
+            // No bucket completes before the first measured size.
+            tracker: VpinTracker::new(i64::MAX, window_buckets),
+            trades: std::collections::VecDeque::new(),
+            buckets_per_day: f64::from(buckets_per_day.max(1)),
+            sized_ms: 0,
+        }
+    }
+
+    pub const fn bucket_volume_units(&self) -> i64 {
+        self.tracker.bucket_volume_units
+    }
+
+    pub fn value(&self) -> Option<f64> {
+        self.tracker.value()
+    }
+
+    pub fn observe(&mut self, trade: &TradePrint) -> Option<f64> {
+        if trade.trade_id != 0 && !self.tracker.remember_trade_id(trade.trade_id) {
+            return self.tracker.value();
+        }
+        self.trades.push_back(*trade);
+        let now_ms = trade.exchange_ms;
+        if self.sized_ms == 0 {
+            self.sized_ms = now_ms;
+        }
+        if now_ms < self.sized_ms.saturating_add(HOUR_MS) {
+            self.tracker.add(trade);
+            return self.tracker.value();
+        }
+        self.sized_ms = now_ms;
+        while self
+            .trades
+            .front()
+            .is_some_and(|old| old.exchange_ms.saturating_add(DAY_MS) < now_ms)
+        {
+            self.trades.pop_front();
+        }
+        let first_ms = self.trades.front().map_or(now_ms, |old| old.exchange_ms);
+        // A history shorter than a day counts as the part of a day it is.
+        let days = now_ms.saturating_sub(first_ms).clamp(HOUR_MS, DAY_MS) as f64 / DAY_MS as f64;
+        let volume: f64 = self.trades.iter().map(|old| old.qty_units as f64).sum();
+        self.tracker
+            .restart((volume / days / self.buckets_per_day) as i64);
+        for old in &self.trades {
+            self.tracker.add(old);
+        }
+        self.tracker.value()
     }
 }
 
@@ -528,6 +608,59 @@ mod tests {
         assert!(tracker.value().is_none());
         assert_eq!(tracker.buckets_seen(), 0);
         assert_eq!(tracker.partial_volume(), 0);
+    }
+
+    /// One unit every `gap_ms`, alternating sides every `run` trades.
+    fn tape(from_ms: u64, count: u64, gap_ms: u64, run: u64) -> Vec<TradePrint> {
+        (0..count)
+            .map(|index| {
+                let mut print = trade(
+                    from_ms + index * gap_ms,
+                    if (index / run).is_multiple_of(2) {
+                        AggressorSide::Buy
+                    } else {
+                        AggressorSide::Sell
+                    },
+                    1,
+                );
+                print.exchange_ms = from_ms + index * gap_ms;
+                print
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rolling_buckets_follow_volume_without_warming_up_again() {
+        // A day of a trade per second, then two days at a tenth of that.
+        let busy = tape(DAY_MS, 86_400, 1_000, 7);
+        let quiet = tape(2 * DAY_MS, 17_280, 10_000, 7);
+        let mut vpin = RollingVpin::new(50, 30);
+        for print in &busy {
+            vpin.observe(print);
+        }
+        assert!((1_700..=1_728).contains(&vpin.bucket_volume_units()));
+        for print in &quiet {
+            assert!(vpin.observe(print).is_some(), "a new size must not disarm it");
+        }
+        assert!((172..=174).contains(&vpin.bucket_volume_units()));
+
+        // A restart fed the last day of recordings ends in the same state,
+        // and a print the recordings already held does not count twice.
+        let mut restarted = RollingVpin::new(50, 30);
+        for print in busy.iter().chain(&quiet).skip(86_400 + 8_000) {
+            restarted.observe(print);
+        }
+        assert_eq!(restarted.observe(&quiet[17_279]), restarted.tracker.value());
+        let drift = vpin.tracker.value().unwrap() - restarted.tracker.value().unwrap();
+        assert!(drift.abs() < 0.02, "{drift}");
+    }
+
+    #[test]
+    fn a_short_history_is_scaled_to_a_day_and_not_trusted_early() {
+        let mut vpin = RollingVpin::new(50, 30);
+        let two_hours = tape(DAY_MS, 7_300, 1_000, 7);
+        assert!(two_hours.iter().all(|print| vpin.observe(print).is_none()));
+        assert!((1_700..=1_730).contains(&vpin.bucket_volume_units()));
     }
 
     #[test]

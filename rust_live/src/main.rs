@@ -7,7 +7,7 @@ use mm_live::config::AppConfig;
 use mm_live::execution::{
     AccountStateProvider, DryRunBackend, ExecutionBackend, HyperliquidLiveBackend,
 };
-use mm_live::flow_guard::{FlowGuard, MidWindow, VpinTracker};
+use mm_live::flow_guard::{FlowGuard, MidWindow, RollingVpin, VpinTracker};
 use mm_live::hjb::{solve_asymmetric, HjbSurface};
 use mm_live::hot_path::{
     flow_channel, risk_channel, spawn_hot_path, HotPathInputs, ModelBundle, RiskWriter,
@@ -28,8 +28,8 @@ use mm_live::lockfree::{
 };
 use mm_live::metrics::Metrics;
 use mm_live::parquet_io::{
-    ensure_no_external_writer, load_market_window, CollectorLock, MarketDataSet,
-    ParquetEventRecorder, ParquetRecorderHandle,
+    ensure_no_external_writer, load_market_window, load_recent_trades, CollectorLock,
+    MarketDataSet, ParquetEventRecorder, ParquetRecorderHandle,
 };
 use mm_live::quote::{CarteaJaimungalPolicy, RiskState};
 use mm_live::report::{
@@ -2414,15 +2414,19 @@ async fn run_dry_run_grid(
 
     // VPIN is a property of the market, not of a parameter set, so one tracker
     // feeds every variant; only the trip threshold is per variant.
-    let mut vpin = VpinTracker::new(
-        vpin_bucket_units(
-            &grid_data,
-            &instrument,
-            config.flow_guard.vpin_buckets_per_day,
-        ),
-        config.flow_guard.vpin_window_buckets as usize,
+    let recorded = load_recent_trades(
+        &config.storage.data_dir,
+        &instrument.symbol,
+        &config.calibration,
+        25 * 60,
+    )?;
+    let mut vpin = seeded_vpin(&config.flow_guard, &recorded, &instrument)?;
+    info!(
+        trades = recorded.len(),
+        bucket_units = vpin.bucket_volume_units(),
+        "flow guard counted from the recorded trades"
     );
-    let mut vpin_value: Option<f64> = None;
+    let mut vpin_value = vpin.value();
 
     let leaderboard_path = out_dir.join("leaderboard.json");
     let run_leaderboard_path = run_dir.join("leaderboard.json");
@@ -2955,6 +2959,19 @@ fn vpin_bucket_units(
     let per_day = total / span_days;
     let bucket = per_day / f64::from(buckets_per_day.max(1));
     instrument.size_to_units(bucket).unwrap_or(1).max(1)
+}
+
+/// A guard statistic that has already seen the recorded trades.
+fn seeded_vpin(
+    guard: &mm_live::config::FlowGuardConfig,
+    trades: &[mm_live::parquet_io::TradeRecord],
+    instrument: &mm_live::InstrumentSpec,
+) -> Result<RollingVpin> {
+    let mut vpin = RollingVpin::new(guard.vpin_buckets_per_day, guard.vpin_window_buckets as usize);
+    for trade in trades {
+        vpin.observe(&mm_live::replay::trade_print(trade, instrument)?);
+    }
+    Ok(vpin)
 }
 
 fn load_model_data(
@@ -4397,7 +4414,7 @@ mod tests {
             &mut variant,
             ParquetReplaySource::new(&data, &cashcat()).unwrap(),
             &metrics,
-            1,
+            RollingVpin::new(50, 30),
         )
         .await
         .unwrap();
